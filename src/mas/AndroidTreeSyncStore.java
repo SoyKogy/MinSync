@@ -38,6 +38,10 @@ final class AndroidTreeSyncStore implements SyncStore {
         if (!permission) throw new IOException("Android folder permission expired. Select the folder again.");
     }
 
+    static java.io.File privateDirectory() {
+        return ((AndroidApplication) Core.app).getFilesDir();
+    }
+
     static String identity(String rawUri) throws IOException {
         try {
             Uri uri = Uri.parse(rawUri);

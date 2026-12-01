@@ -3,6 +3,7 @@ package mas;
 import arc.Core;
 import arc.Settings;
 import arc.files.Fi;
+import arc.struct.Seq;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -89,14 +90,47 @@ final class CampaignReview {
         return summarize(files, settings, archive);
     }
 
-    String changedSaves(CampaignReview other) {
-        StringBuilder names = new StringBuilder();
-        int shown = 0;
+    boolean hasInitialProgress() {
+        for (String entry : files.keySet()) {
+            if (!entry.equals("setting/lastBuild") && !entry.equals("setting/lastBuildString")) return true;
+        }
+        return false;
+    }
+
+    Seq<String> differingSaves(CampaignReview other) {
+        Seq<String> changed = new Seq<>();
         for (Map.Entry<String, String> file : files.entrySet()) {
-            if (!isSave(file.getKey()) || file.getValue().equals(other.files.get(file.getKey()))) continue;
-            if (shown++ == 5) { names.append(" …"); break; }
+            if (isSave(file.getKey()) && !file.getValue().equals(other.files.get(file.getKey()))) changed.add(file.getKey());
+        }
+        return changed;
+    }
+
+    Seq<String> exclusiveUnlocks(CampaignReview other) {
+        Seq<String> names = new Seq<>();
+        for (Map.Entry<String, String> entry : files.entrySet()) {
+            String key = entry.getKey();
+            if (!key.startsWith("setting/") || !key.endsWith("-unlocked") || !"java.lang.Boolean:true".equals(entry.getValue())
+                    || entry.getValue().equals(other.files.get(key))) continue;
+            String name = key.substring("setting/".length(), key.length() - "-unlocked".length());
+            if (mindustry.Vars.content != null) {
+                for (mindustry.ctype.ContentType type : mindustry.ctype.ContentType.all) {
+                    mindustry.ctype.MappableContent content = mindustry.Vars.content.getByName(type, name);
+                    if (content instanceof mindustry.ctype.UnlockableContent) {
+                        name = ((mindustry.ctype.UnlockableContent)content).localizedName;
+                        break;
+                    }
+                }
+            }
+            names.add(name.replace("[", "[["));
+        }
+        return names;
+    }
+
+    String changedSaves(Seq<String> changed, int limit) {
+        StringBuilder names = new StringBuilder();
+        for (int i = 0; i < Math.min(changed.size, limit); i++) {
             if (names.length() > 0) names.append('\n');
-            String name = file.getKey();
+            String name = changed.get(i);
             names.append(name.substring(6, name.length() - 5).replace("[", "[["));
             try (ZipFile zip = archive == null ? null : new ZipFile(archive.file());
                  InputStream input = zip == null ? Core.settings.getDataDirectory().child(name).read() : zip.getInputStream(zip.getEntry(name));
@@ -109,6 +143,7 @@ final class CampaignReview {
                 // Saves from custom modes can lack readable metadata. Keep the identifying name.
             }
         }
+        if (changed.size > limit) names.append(" …");
         return names.length() == 0 ? "—" : names.toString();
     }
 

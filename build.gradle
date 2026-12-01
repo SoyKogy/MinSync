@@ -1,6 +1,6 @@
 apply plugin: "java"
 
-version = '0.3.0-beta.2'
+version = '0.3.0-beta.4'
 
 sourceSets.main.java.srcDirs = ["src"]
 sourceSets.test.java.srcDirs = ["tests"]
@@ -106,16 +106,13 @@ jar{
     }
 
     from(projectDir){
-        include "mod.hjson"
+        include "mod.hjson", "icon.png"
     }
 
     from("assets/"){
         include "**"
     }
 
-    from("assets/sprites/setting-category.png"){
-        rename{ "icon.png" }
-    }
 }
 
 def deployTask = tasks.register('deploy', Jar){
@@ -159,6 +156,13 @@ tasks.register('verifyUniversalJar'){
             zip.close()
         }
     }
+}
+
+tasks.register('prepareWorkshop', Sync){
+    dependsOn 'verifyUniversalJar'
+    from { zipTree(deployTask.get().archiveFile.get().asFile) }
+    from 'preview.png'
+    into layout.buildDirectory.dir('workshop/MinSync')
 }
 
 tasks.withType(AbstractArchiveTask).configureEach{

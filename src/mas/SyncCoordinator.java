@@ -17,7 +17,7 @@ import java.util.List;
 import java.util.UUID;
 
 final class SyncCoordinator {
-    static final String modVersion = "0.3.0-beta.2";
+    static final String modVersion = "0.3.0-beta.4";
     private static final String rootMarker = "mas-root-id.txt";
 
     private final ExportManager archives = new ExportManager();
@@ -69,9 +69,8 @@ final class SyncCoordinator {
         if (sync == null) return false;
         SyncStore backup = backupStore();
         if (!state.pendingDecision.isEmpty()) {
-            if (!apply) return true;
-            if (Vars.clientLoaded) throw new IOException("Full restart required for conflict resolution.");
-            return finishDecision(sync, backup);
+            if (apply && Vars.clientLoaded) throw new IOException("Full restart required for conflict resolution.");
+            return finishDecision(sync, backup, apply);
         }
         reconcileOwnPublication(sync);
 
@@ -118,7 +117,7 @@ final class SyncCoordinator {
             if (!current.remote.fingerprint.equals(manifest.localProgress)) throw new IOException("Offer checksum mismatch.");
             createBackup(backup, manifest);
             stage(current, manifest.decision.replace("offer-", "accept-"), backup, workDirectory().child("review-own.zip"));
-            return finishDecision(sync, backup);
+            return finishDecision(sync, backup, true);
         }
         boolean matchingAcceptance = ownOffer && manifest.decision.equals(own.manifest.decision.replace("offer-", "accept-"))
                 && manifest.baseGenerationId.equals(own.manifest.generationId) && manifest.peerHash.equals(own.manifest.sha256)
@@ -128,7 +127,7 @@ final class SyncCoordinator {
                 && own.manifest.peerHash.equals(manifest.sha256))
             throw new IOException("Awaiting peer decision.");
         boolean existingCampaign = state.producerSequence == 0 && SyncManifest.genesis.equals(state.appliedGeneration)
-                && Core.settings.getDataDirectory().child("saves").list(f -> CampaignReview.isSave("saves/" + f.getName())).length > 0;
+                && CampaignReview.local().hasInitialProgress();
         if ((localProgressChanged() && !matchingAcceptance) || existingCampaign || peerOffer
                 || ((ownOffer || manifest.decision.startsWith("accept-")) && !matchingAcceptance)
                 || (!expectedBase.equals(manifest.baseGenerationId) && !supersession)) {
@@ -181,6 +180,8 @@ final class SyncCoordinator {
     synchronized String exportIfEnabled() throws IOException {
         if (!Core.settings.getBool("mas-enable-export")) return null;
         if (!state.pendingDecision.isEmpty()) return null;
+        if (state.producerSequence == 0 && SyncManifest.genesis.equals(state.appliedGeneration)
+                && !CampaignReview.local().hasInitialProgress()) return null;
         SyncStore sync = syncStore(true);
         reconcileOwnPublication(sync);
         ManifestSlot own = state.latestExportGeneration.isEmpty() ? null : latestManifest(sync, role);
@@ -337,27 +338,44 @@ final class SyncCoordinator {
 
     private void retainDecisions(SyncStore backup, String current) throws IOException {
         java.util.TreeSet<String> groups = new java.util.TreeSet<>();
-        for (String name : backup.list("Conflicts")) {
+        Seq<String> listed = backup.list("Conflicts");
+        for (String name : listed) {
             if (name.matches("[0-9]{19}-[0-9a-f-]{36}-(pc\\.zip|android\\.zip|record\\.json)"))
                 groups.add("Conflicts/" + name.substring(0, 57));
         }
         groups.remove(current);
         while (groups.size() >= 5) {
             String prefix = groups.first();
+            for (String candidate : groups) {
+                if (!listed.contains(candidate.substring("Conflicts/".length()) + "record.json")) { prefix = candidate; break; }
+            }
             for (String suffix : new String[]{"pc.zip", "android.zip", "record.json"})
                 if (backup.exists(prefix + suffix)) backup.delete(prefix + suffix);
             groups.remove(prefix);
         }
     }
 
-    private boolean finishDecision(SyncStore sync, SyncStore backup) throws IOException {
+    boolean canReconsider() {
+        return !state.pendingDecision.isEmpty() && !state.decisionApplied
+                && !Core.settings.getDataDirectory().child("mas-transaction").exists();
+    }
+
+    synchronized void reconsider() throws IOException {
+        if (!canReconsider()) throw new IOException("Full restart required for conflict resolution.");
+        SyncState previous = state.copy();
+        clearDecision(previous);
+        previous.save();
+        state = previous;
+    }
+
+    private boolean finishDecision(SyncStore sync, SyncStore backup, boolean apply) throws IOException {
         SyncManifest record = SyncManifest.fromJson(state.pendingDecision);
         String slot = state.nextSlot;
         record.validate(role, "slot-" + slot + ".zip");
         ManifestSlot own = latestManifest(sync, role);
         if (own != null && state.decisionApplied && equivalentRevision(record, own.manifest)) {
             copyAndValidatePayload(sync, own, "decision-published.zip");
-            finishPublication(record, slot);
+            if (apply) finishPublication(record, slot);
             return true;
         }
         if (own != null && (!own.manifest.producerId.equals(state.deviceId)
@@ -366,6 +384,7 @@ final class SyncCoordinator {
         CommittedSlot remote = latestCommitted(sync, remoteRole, "decision-peer.zip");
         if (remote == null || !equivalentRevision(SyncManifest.fromJson(state.reviewedPeer), remote.slot.manifest)
                 || (!state.decisionApplied && !record.localProgress.equals(CampaignReview.local().fingerprint))) {
+            if (!apply) throw new IOException("Review expired.");
             SyncState stale = state.copy();
             stale.localDirty = true;
             clearDecision(stale);
@@ -379,18 +398,19 @@ final class SyncCoordinator {
         String selectedPath = prefix + (publishPeer ? remoteRole : role) + ".zip";
         String otherPath = prefix + (publishPeer ? role : remoteRole) + ".zip";
         String otherHash = publishPeer ? record.localArchiveHash : record.peerHash;
-        if (!backup.exists(selectedPath) || !backup.exists(otherPath)) throw new IOException("Conflict backup unavailable.");
+        if (!backup.exists(selectedPath) || !backup.exists(otherPath)) throw new IOException("Decision backup unavailable.");
         try (InputStream input = backup.read(otherPath)) {
             if (!Hashing.copy(input, null, SyncManifest.maxPayloadSize).sha256.equals(otherHash))
-                throw new IOException("Backup checksum mismatch.");
+                throw new IOException("Decision backup checksum mismatch.");
         }
         Fi selected = workDirectory().child("decision-selected.zip");
         try (InputStream in = backup.read(selectedPath); OutputStream out = selected.write(false)) {
-            Hashing.Result hash = Hashing.copy(in, out, record.payloadSize);
+            Hashing.Result hash = Hashing.copy(in, out, SyncManifest.maxPayloadSize);
             if (hash.size != record.payloadSize || !hash.sha256.equals(record.sha256))
-                throw new IOException("Backup checksum mismatch.");
+                throw new IOException("Decision backup checksum mismatch.");
         }
         archives.validateArchive(selected);
+        if (!apply) return true;
         if (!state.decisionApplied) {
             SyncState target = state.copy();
             target.decisionApplied = true;
@@ -464,22 +484,78 @@ final class SyncCoordinator {
         if (Core.settings.getDataDirectory().child("mas-transaction").exists()) throw new IOException("Full restart required for import recovery.");
         String location = Core.settings.getString("mas-sync-location").trim();
         if (location.isEmpty()) throw new IOException("The Auto Sync folder has not been selected.");
-        validateAgainstDataDirectory(location, "Auto Sync");
-        if (Vars.android && AndroidTreeSyncStore.isStorageRoot(location)) throw new IOException("Select a folder inside storage, not the storage root.");
-        SyncStore store = stores.open(location);
+        SyncStore store = sharedFolder(location, Core.settings.getString("mas-sync-child", ""));
         ensureNoSyncthingConflicts(store);
-        if (!store.exists(rootMarker) && state.syncRootId.isEmpty()) {
-            if (store.exists("pc") || store.exists("android")) throw new IOException("Sync root marker missing.");
+        String marker = existingMarker(store);
+        if (marker == null && state.syncRootId.isEmpty()) {
+            if (hasSlotData(store)) throw new IOException("Sync root marker missing.");
             if (!initialize) return null;
         }
-        bindSyncRoot(store);
+        bindSyncRoot(store, marker);
         return store;
     }
 
-    private void bindSyncRoot(SyncStore store) throws IOException {
+    private SyncStore sharedFolder(String location, String child) throws IOException {
+        validateAgainstDataDirectory(location, "Auto Sync");
+        if (Vars.android && AndroidTreeSyncStore.isStorageRoot(location)) throw new IOException("Select a folder inside storage, not the storage root.");
+        SyncStore parent = stores.open(location);
+        return child.isEmpty() ? parent : new SharedSubfolder(parent, child);
+    }
+
+    void connect(String location) throws IOException {
+        SyncStore parent = sharedFolder(location, "");
+        if (!Vars.android && !(new File(location).isDirectory() && new File(location).canWrite()))
+            throw new IOException("Shared folder permission denied.");
+        String child = null;
+        for (String candidate : new String[]{"", "MinSync", "AutoSync"}) {
+            SyncStore folder = candidate.isEmpty() ? parent : new SharedSubfolder(parent, candidate);
+            if (existingMarker(folder) == null && !hasSlotData(folder)) continue;
+            if (child != null) throw new IOException("Multiple sync folders. Select the original folder directly.");
+            child = candidate;
+        }
+        if (child == null) child = "MinSync";
+        SyncStore selected = sharedFolder(location, child);
+        ensureNoSyncthingConflicts(selected);
+        String marker = existingMarker(selected);
+        if (marker != null) {
+            String id = selected.readString(marker).trim();
+            try { UUID.fromString(id); } catch (IllegalArgumentException e) { throw new IOException("Invalid folder identity.", e); }
+            if (!state.syncRootId.isEmpty() && !state.syncRootId.equals(id)) throw new IOException("Different sync folder identity.");
+        } else if (!state.syncRootId.isEmpty() || hasSlotData(selected)) {
+            throw new IOException("Original folder identity missing.");
+        }
+        backupStore(stores, Core.settings.getString("mas-backup-location", ""), location);
+        boolean first = Core.settings.getString("mas-sync-location", "").isEmpty();
+        Core.settings.put("mas-sync-location", location);
+        Core.settings.put("mas-sync-child", child);
+        if (first) {
+            Core.settings.put("mas-enable-import", true);
+            Core.settings.put("mas-enable-export", true);
+        }
+        Core.settings.forceSave();
+    }
+
+    private String existingMarker(SyncStore store) throws IOException {
+        // Legacy roots use one shared marker. New peers can initialize offline without writing the same file.
+        for (String marker : new String[]{rootMarker, "mas-root-" + role + ".txt", "mas-root-" + remoteRole + ".txt"}) {
+            if (store.exists(marker)) return marker;
+        }
+        return null;
+    }
+
+    private boolean hasSlotData(SyncStore store) throws IOException {
+        for (String writer : new String[]{"pc", "android"}) {
+            for (String name : store.list(writer)) {
+                if (name.startsWith("slot-a.") || name.startsWith("slot-b.") || name.equals("received.txt")) return true;
+            }
+        }
+        return false;
+    }
+
+    private void bindSyncRoot(SyncStore store, String marker) throws IOException {
         String rootId;
-        if (store.exists(rootMarker)) {
-            rootId = store.readString(rootMarker).trim();
+        if (marker != null) {
+            rootId = store.readString(marker).trim();
             try {
                 UUID.fromString(rootId);
             } catch (RuntimeException e) {
@@ -488,8 +564,9 @@ final class SyncCoordinator {
         } else {
             if (!state.syncRootId.isEmpty()) throw new IOException("The Auto Sync folder identity is missing. Restore the original folder.");
             rootId = UUID.randomUUID().toString();
-            store.writeString(rootMarker, rootId);
-            if (!rootId.equals(store.readString(rootMarker).trim())) throw new IOException("Could not verify the Auto Sync folder identity.");
+            String ownMarker = "mas-root-" + role + ".txt";
+            store.writeString(ownMarker, rootId);
+            if (!rootId.equals(store.readString(ownMarker).trim())) throw new IOException("Could not verify the Auto Sync folder identity.");
         }
         if (state.syncRootId.isEmpty()) {
             state.syncRootId = rootId;
@@ -499,22 +576,49 @@ final class SyncCoordinator {
         }
     }
 
-    private SyncStore backupStore() throws IOException {
-        String location = Core.settings.getString("mas-backup-location").trim();
-        if (location.isEmpty()) throw new IOException("The local backup folder has not been selected.");
-        String syncLocation = Core.settings.getString("mas-sync-location").trim();
+    void chooseBackup(String location) throws IOException {
+        if (!state.pendingDecision.isEmpty() && !location.equals(Core.settings.getString("mas-backup-location", "")))
+            throw new IOException("Backup in use by pending decision.");
+        if (!Vars.android && !location.isEmpty() && !(new File(location).isDirectory() && new File(location).canWrite()))
+            throw new IOException("Backup folder permission denied.");
+        backupStore(stores, location, Core.settings.getString("mas-sync-location", ""));
+        Core.settings.put("mas-backup-location", location);
+        Core.settings.forceSave();
+    }
+
+    SyncStore backupStore() throws IOException {
+        return configuredBackups(stores);
+    }
+
+    static SyncStore configuredBackups(SyncStores.Opener stores) throws IOException {
+        return backupStore(stores, Core.settings.getString("mas-backup-location", "").trim(),
+                Core.settings.getString("mas-sync-location", "").trim());
+    }
+
+    private static SyncStore backupStore(SyncStores.Opener stores, String location, String syncLocation) throws IOException {
+        if (location.isEmpty()) {
+            File parent = Vars.android ? AndroidTreeSyncStore.privateDirectory() : Core.settings.getDataDirectory().file();
+            File directory = new File(parent.getCanonicalFile(), "minsync-backups");
+            if (!directory.equals(directory.getCanonicalFile())) throw new IOException("Unsafe automatic backup folder.");
+            return new DesktopSyncStore(directory.getPath());
+        }
         if (Vars.android) {
             if (AndroidTreeSyncStore.isStorageRoot(location)) throw new IOException("Select a backup folder inside storage, not the storage root.");
-            if (AndroidTreeSyncStore.overlaps(location, syncLocation)) {
+            if (!syncLocation.isEmpty() && AndroidTreeSyncStore.overlaps(location, syncLocation)) {
                 throw new IOException("Sync and backup folders must not overlap.");
             }
         } else {
             validateAgainstDataDirectory(location, "backup");
             File backup = new File(location).getCanonicalFile();
-            File sync = new File(syncLocation).getCanonicalFile();
-            if (overlaps(backup, sync)) throw new IOException("Sync and backup folders must not overlap.");
+            for (File parent = backup; parent != null; parent = parent.getParentFile()) {
+                if (new File(parent, ".stfolder").exists()) throw new IOException("Backup folder is shared by Syncthing.");
+            }
+            if (!syncLocation.isEmpty() && overlaps(backup, new File(syncLocation).getCanonicalFile()))
+                throw new IOException("Sync and backup folders must not overlap.");
         }
-        return stores.open(location);
+        SyncStore store = stores.open(location);
+        if (Vars.android && store.exists(".stfolder")) throw new IOException("Backup folder is shared by Syncthing.");
+        return store;
     }
 
     private Fi workDirectory() {
@@ -531,7 +635,11 @@ final class SyncCoordinator {
         boolean found = false;
         for (String slot : new String[]{"a", "b"}) {
             String path = producerRole + "/slot-" + slot + ".json";
-            if (!store.exists(path)) continue;
+            if (!store.exists(path)) {
+                if (!producerRole.equals(role) && store.exists(producerRole + "/slot-" + slot + ".zip"))
+                    throw new IOException("Incomplete transfer: payload arrived before manifest.");
+                continue;
+            }
             found = true;
             SyncManifest manifest;
             try {
@@ -631,14 +739,33 @@ final class SyncCoordinator {
         Fi local = workDirectory().child("backup.zip");
         local.delete();
         try {
+            String owner = "{\"device\":\"" + state.deviceId + "\"}";
+            discardInterruptedBackups(backup, owner);
             archives.createArchive(local);
             archives.validateArchive(local);
             Hashing.Result hash;
             try (InputStream input = local.read()) {
                 hash = Hashing.digest(input);
             }
-            String name = String.format("AutoSync/pre-import-%013d-%s.zip", System.currentTimeMillis(), incoming.generationId);
-            publishFile(backup, name, local, "application/zip", hash);
+            long time = System.currentTimeMillis();
+            String name;
+            do {
+                name = String.format(java.util.Locale.ROOT, "AutoSync/pre-import-%013d-%s.zip", time++, incoming.generationId);
+            } while (backup.exists(name) || backup.exists(name + ".pending.json"));
+            String pending = name + ".pending.json";
+            try {
+                backup.writeString(pending, owner);
+                publishFile(backup, name, local, "application/zip", hash);
+                backup.delete(pending);
+            } catch (IOException | RuntimeException failure) {
+                try {
+                    backup.delete(name);
+                    backup.delete(pending);
+                } catch (IOException | RuntimeException cleanup) {
+                    failure.addSuppressed(cleanup);
+                }
+                throw failure;
+            }
             retainBackups(backup, name.substring("AutoSync/".length()));
         } finally {
             local.delete();
@@ -648,11 +775,29 @@ final class SyncCoordinator {
     private void retainBackups(SyncStore backup, String protectedName) throws IOException {
         Seq<String> listed = backup.list("AutoSync");
         List<String> names = new ArrayList<>();
-        for (String name : listed) if (name.startsWith("pre-import-") && name.endsWith(".zip")) names.add(name);
+        for (String name : listed) if (completedBackup(name, listed)) names.add(name);
         Collections.sort(names);
         while (names.size() > 10) {
             int index = names.get(0).equals(protectedName) ? 1 : 0;
             backup.delete("AutoSync/" + names.remove(index));
+        }
+    }
+
+    static boolean completedBackup(String name, Seq<String> listed) {
+        return name.matches("pre-import-[0-9]{13}-[0-9a-f-]{36}\\.zip") && !listed.contains(name + ".pending.json");
+    }
+
+    private static void discardInterruptedBackups(SyncStore backup, String owner) throws IOException {
+        for (String marker : backup.list("AutoSync")) {
+            if (!marker.matches("pre-import-[0-9]{13}-[0-9a-f-]{36}\\.zip\\.pending\\.json")) continue;
+            String path = "AutoSync/" + marker;
+            try (InputStream input = new java.io.BufferedInputStream(backup.read(path))) {
+                int i = 0;
+                while (i < owner.length() && input.read() == owner.charAt(i)) i++;
+                if (i != owner.length() || input.read() != -1) continue;
+            }
+            backup.delete(path.substring(0, path.length() - ".pending.json".length()));
+            backup.delete(path);
         }
     }
 
@@ -738,7 +883,7 @@ final class SyncCoordinator {
         state.lastRemoteSha256 = manifest.sha256;
     }
 
-    private void validateAgainstDataDirectory(String location, String label) throws IOException {
+    private static void validateAgainstDataDirectory(String location, String label) throws IOException {
         if (Vars.android) return;
         File selected = new File(location).getCanonicalFile();
         if (selected.getParentFile() == null) throw new IOException("The " + label + " folder cannot be a drive root.");
@@ -746,7 +891,7 @@ final class SyncCoordinator {
         if (overlaps(selected, data)) throw new IOException("The " + label + " folder must be outside Mindustry data.");
     }
 
-    private boolean overlaps(File first, File second) {
+    private static boolean overlaps(File first, File second) {
         String a = first.getPath();
         String b = second.getPath();
         return a.equalsIgnoreCase(b)
@@ -773,7 +918,11 @@ final class SyncCoordinator {
     }
 
     static boolean isSupportedModVersion(String version) {
-        return modVersion.equals(version) || "0.3.0-beta.1".equals(version) || "0.2.0".equals(version);
+        return supportsDecisionRecords(version) || "0.3.0-beta.1".equals(version) || "0.2.0".equals(version);
+    }
+
+    static boolean supportsDecisionRecords(String version) {
+        return modVersion.equals(version) || "0.3.0-beta.3".equals(version) || "0.3.0-beta.2".equals(version);
     }
 
     private static boolean equivalentRevision(SyncManifest first, SyncManifest second) {

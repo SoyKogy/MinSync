@@ -58,14 +58,12 @@ final class SyncState {
     static SyncState load() throws IOException {
         Fi target = file();
         Fi backup = target.sibling(target.name() + ".bak");
-        if (!target.exists()) {
-            if (backup.exists()) return fromJson(backup.readString());
-            return new SyncState();
-        }
+        if (!target.exists() && !backup.exists()) return new SyncState();
+        if (!target.exists()) target = backup;
         try {
             return fromJson(target.readString());
         } catch (RuntimeException invalidTarget) {
-            if (backup.exists()) {
+            if (!target.equals(backup) && backup.exists()) {
                 try {
                     return fromJson(backup.readString());
                 } catch (RuntimeException invalidBackup) {

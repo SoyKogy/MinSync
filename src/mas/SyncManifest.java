@@ -59,7 +59,7 @@ final class SyncManifest {
         validateEnvelope(expectedRole, expectedPayload);
         if (scopeVersion != scope) throw new IllegalArgumentException("Unsupported sync scope version.");
         if (protocolVersion == 2) {
-            if (!decision.matches("(offer|accept)-(pc|android)") || !SyncCoordinator.modVersion.equals(modVersion)
+            if (!decision.matches("(offer|accept)-(pc|android)") || !SyncCoordinator.supportsDecisionRecords(modVersion)
                     || !localProgress.matches("[0-9a-f]{64}") || !localArchiveHash.matches("[0-9a-f]{64}")
                     || !peerHash.matches("[0-9a-f]{64}")
                     || !decisionId().equals(generationId)) throw new IllegalArgumentException("Invalid conflict record.");

@@ -8,7 +8,10 @@ import arc.Core;
 import arc.backend.android.AndroidApplication;
 import arc.func.Cons;
 import mindustry.Vars;
-import mindustry.ui.FileChooser;
+import mindustry.ui.dialogs.BaseDialog;
+import arc.scene.ui.layout.Table;
+import java.io.File;
+import java.util.Arrays;
 
 public class FileManager {
     /**
@@ -43,10 +46,45 @@ public class FileManager {
                 }
             });
         } else {
-            FileChooser.save("folder")
-                    .title(title)
-                    .name(Core.bundle.get("mas-folder-placeholder"))
-                    .submit(f -> cons.get(f.parent().absolutePath()));
+            new DesktopFolders(title, cons).show();
+        }
+    }
+
+    private static final class DesktopFolders extends BaseDialog {
+        private final Table folders = new Table();
+        private File current;
+
+        DesktopFolders(String title, Cons<String> selected) {
+            super(title);
+            cont.label(() -> current == null ? Core.bundle.get("mas-drives") : current.getAbsolutePath())
+                    .wrap().growX().pad(8).row();
+            cont.button("@mas-parent", () -> list(current.getParentFile())).disabled(b -> current == null).growX().row();
+            cont.pane(folders).grow().row();
+            buttons.button("@cancel", this::hide);
+            buttons.button("@mas-use-folder", () -> {
+                hide();
+                selected.get(current.getAbsolutePath());
+            }).disabled(b -> current == null || current.getParentFile() == null);
+            addCloseListener();
+            File home = new File(System.getProperty("user.home"));
+            list(home.isDirectory() && home.canRead() ? home : null);
+        }
+
+        private void list(File directory) {
+            File[] children = directory == null ? File.listRoots() : directory.listFiles(f -> f.isDirectory() && !f.isHidden());
+            if (children == null) {
+                Vars.ui.showInfo("@mas-insufficient-permissions");
+                return;
+            }
+            current = directory;
+            Arrays.sort(children, (a, b) -> a.getPath().compareToIgnoreCase(b.getPath()));
+            folders.clearChildren();
+            folders.top().left();
+            for (File child : children) {
+                String label = child.getName().isEmpty() ? child.getPath() : child.getName();
+                folders.button(label.replace("[", "[["), mindustry.gen.Icon.folder, () -> list(child))
+                        .growX().minHeight(46).row();
+            }
         }
     }
 }

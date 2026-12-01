@@ -4,6 +4,26 @@ All notable changes to this independent fork are documented here. The format fol
 
 ## [Unreleased]
 
+### 0.3.0-beta.4
+
+- Two devices can start offline in the same new shared folder and later compare their campaigns. Each writes a separate folder marker. Existing shared markers are still recognized.
+- A payload that arrives before its manifest now shows an incomplete-transfer status. Recheck after Syncthing finishes and restart to import.
+- ZIPs exported from Campaign backups preserve campaign progress and leave MinSync unlinked on restore. Protocol backups retain their original bytes.
+- Shared folders containing an unrelated Android directory can be linked. Backup selection rejects detectable Syncthing roots.
+- Closing a fresh installation before playing no longer publishes an empty campaign. If an interrupted import still needs recovery, the status tells the player to recover it.
+- The comparison names unlocks exclusive to each campaign and can show every differing save. Autosave keeps the comparison available. Rechecking a pending choice verifies its local backups. An unapplied choice with a missing or damaged backup can be compared again.
+- First pairing also protects devices with research, schematics or maps and no saved sectors. Their owner can choose what to keep before any import.
+- Campaign backups can be exported while unlinked or when the device's sync history is unreadable.
+- If storage fills up during a pre-import backup, the game keeps the current campaign and removes the unfinished ZIP. After a forced close, the next import reclaims space from this device's interrupted backup and preserves verified backups and other devices' copies.
+
+- Verified a campaign round trip with the local beta.4 on official Mindustry 160.5 between Windows and a Galaxy A55 running Android 16. Both devices backed up their previous campaign. The phone reopened Erekir and the mod-added planet after two restarts.
+
+### 0.3.0-beta.3
+
+- Link an existing Syncthing folder once on each device. MinSync creates its transfer directory and keeps local backups automatically. Existing installations keep their paths and sync preferences.
+- Settings now show the next action first. Export a recovery ZIP from Campaign backups or change individual sync switches in Sync options.
+- Added a catalog subtitle, repository link, icon and bilingual Workshop listing with a preview.
+
 ### 0.3.0-beta.2
 
 - Either device can start the first handoff or choose between divergent campaigns. The comparison lists differing saves, shows the source and asks for confirmation.
@@ -11,7 +31,7 @@ All notable changes to this independent fork are documented here. The format fol
 - Both branches are verified and retained in the local backup folder. Local play after a choice survives delivery of the matching acknowledgement.
 - An installed campaign on first pairing requires a choice. Incomplete latest packages wait for delivery. Hot reload defers transaction recovery until a full restart.
 
-### Validation pending
+### Validation pending for the published beta.2
 
 - Complete the controlled Android → PC → Android real-device round trip.
 - Confirm imported active and inactive sectors survive the next autosave and a second restart.

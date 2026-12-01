@@ -4,18 +4,19 @@
 
 Juega tu campaña de Mindustry en Windows o Android y llévala al otro dispositivo con Syncthing. Desde cualquiera puedes empezar la campaña, conservar tu progreso o elegir la otra copia.
 
-**Beta 0.3.0-beta.2 · Versión objetivo del juego 159.7.** Instala la misma versión del juego, el mismo JAR del mod y los mismos mods de contenido en ambos equipos. Exporta una copia independiente de cada campaña antes de vincularlos.
+**MinSync 0.3.0-beta.4 · Versión objetivo del juego 159.7.** Instala la misma versión del juego, el mismo JAR del mod y los mismos mods de contenido en ambos equipos. Exporta una copia independiente de cada campaña antes de vincularlos.
 
-**Descarga la compilación de prueba** desde la última [ejecución correcta de GitHub Actions](https://github.com/SoyKogy/MinSync/actions/workflows/commitTest.yml?query=branch%3Amain). Inicia sesión en GitHub, descarga el artefacto MinSync y extrae el JAR. Las pruebas en Android físico siguen pendientes.
+**Descarga la beta.4 desde GitHub Actions.** Inicia sesión en GitHub y abre la última compilación correcta de un envío a `main`. En **Artifacts**, descarga `MinSync-<commit>` y extrae `MinSync-0.3.0-beta.4.jar` del ZIP. Importa ese JAR en ambos dispositivos. [Abrir las compilaciones](https://github.com/SoyKogy/MinSync/actions/workflows/commitTest.yml?query=branch%3Amain+event%3Apush)
 
 ## Configuración inicial
 
+Si ya usas Syncthing, conserva tu instalación. Si es tu primera vez, instala la aplicación en los dos dispositivos. [Instalador para Windows](https://github.com/Bill-Stewart/SyncthingWindowsSetup/releases/latest) · [Syncthing-Fork para Android](https://github.com/researchxxl/syncthing-android/releases/latest)
+
 1. En cada dispositivo, abre **Ajustes → Datos del juego → Exportar datos** en Mindustry.
-2. Vincula los dispositivos en [Syncthing](https://syncthing.net/). Comparte una carpeta dedicada, por ejemplo `MindustrySync`, y espera a que ambos indiquen **Al día**.
-3. Instala el mismo JAR universal desde **Mods → Importar mod** en ambos dispositivos. Reinicia el juego por completo.
-4. Abre **Ajustes → MinSync**. Selecciona la propia carpeta compartida. El mod escribe `pc/`, `android/` y la identidad de la carpeta directamente en ella. Si ya tienes una carpeta de protocolo en uso, sigue seleccionando esa misma carpeta.
-5. Elige una carpeta local de respaldos, fuera de Syncthing y de los datos del juego. En Android, concede acceso permanente de lectura y escritura. Activa la importación y la exportación automáticas.
-6. Guarda y cierra el juego en el dispositivo que tiene la campaña que quieres enviar primero. Espera a Syncthing y abre el otro dispositivo. Si ya tiene una campaña, podrás compararlas antes de continuar.
+2. Si ya compartes una carpeta entre los dos dispositivos con Syncthing, úsala. Si empiezas de cero, vincula los dispositivos en Syncthing, comparte una carpeta desde cualquiera y acepta la invitación en el otro. Puedes elegir dónde guardarla en cada dispositivo. Espera a que indique **Al día**. [Guía de Syncthing](https://docs.syncthing.net/intro/getting-started.html#configuring)
+3. Instala el mismo JAR en ambos desde **Mods → Importar mod** y reinicia Mindustry por completo.
+4. En cada dispositivo, abre **Ajustes → MinSync → Vincular carpeta de Syncthing** y selecciona esa misma carpeta compartida. En Android, confirma el acceso. Si el selector solo muestra «Recientes», abre su menú y elige **Mostrar almacenamiento interno** cuando esté disponible. MinSync crea su subcarpeta y guarda los respaldos en el dispositivo. Si ya usabas el mod, conserva tu configuración.
+5. Guarda y cierra el juego en el dispositivo que tiene la campaña que quieres enviar primero. Espera a Syncthing y abre el otro dispositivo. Si ya tiene una campaña, podrás compararlas antes de continuar.
 
 ## Cambiar de dispositivo
 
@@ -23,7 +24,7 @@ Juega tu campaña de Mindustry en Windows o Android y llévala al otro dispositi
 
 ## Cuando las dos campañas han cambiado
 
-Desde el menú principal, abre **Ajustes → MinSync → Comprobar importación pendiente → Comparar campañas**. Verás los desbloqueos registrados, cuántos archivos de partida hay en cada copia y cuáles difieren. Cuando el archivo incluye esos datos, puedes comparar la oleada y el tiempo jugado de cada lado. Piensa qué sectores e investigaciones quieres conservar. La fecha y la cantidad de archivos no indican qué rama prefieres.
+Cuando MinSync detecte dos campañas distintas, abre **Ajustes → MinSync → Comparar campañas** desde el menú principal. Si acabas de recibir la otra copia, pulsa **Comprobar importación pendiente**. Compara los desbloqueos exclusivos de cada campaña, los sectores que difieren y, cuando estén disponibles, la oleada y el tiempo jugado. Si hay más de cinco diferencias de un tipo, puedes desplegar la lista completa.
 
 | Tu elección | Qué ocurre |
 | --- | --- |
@@ -40,18 +41,20 @@ Al reconectar, espera a que Syncthing termine, reinicia el otro dispositivo, dej
 | Estado | Qué hacer |
 | --- | --- |
 | Paquete incompleto o error de integridad | Espera a Syncthing en ambos equipos. Comprueba la importación desde los ajustes y reinicia por completo cuando esté lista. |
+| Syncthing indica un error de `chmod` en Android | Activa **Ignorar permisos** para esa carpeta en Syncthing y espera a que indique **Al día**. |
 | Versión incompatible | Compara las versiones del juego y del mod en ambos equipos, incluida la versión que creó el paquete pendiente. Actualizar el juego no convierte un paquete anterior. |
 | Error de permisos, respaldo o espacio | Vuelve a seleccionar las carpetas originales, concede acceso de escritura o libera espacio. Comprueba la importación antes de continuar. |
+| Falta un respaldo de una elección | Si aparece **Volver a comparar**, la elección sigue pendiente. Puedes descartarla, revisar ambas campañas y confirmar de nuevo para crear respaldos válidos. |
 | Archivo en conflicto de Syncthing o identidad inesperada | Conserva la carpeta compartida y las dos campañas. Resuelve el problema de almacenamiento o identidad antes de reintentar. Solo se ofrecen para comparar copias verificadas. |
 
 ## Respaldos y restauración
 
-La carpeta local guarda hasta **10** ZIP previos a una importación en `AutoSync/`, **5** importaciones fallidas en `FailedImports/` y **5** registros de conflicto en `Conflicts/` con las copias de PC y Android. Para restaurar una campaña, cierra ambos juegos, respalda tu progreso actual, desactiva temporalmente la sincronización automática y usa **Ajustes → Datos del juego → Importar datos** con el ZIP elegido. Comprueba la campaña antes de reactivar la sincronización.
+Abre **Ajustes → MinSync → Respaldos de campaña** y selecciona una copia para exportar su ZIP. La carpeta local guarda hasta **10** ZIP previos a una importación en `AutoSync/`, **5** importaciones fallidas en `FailedImports/` y **5** registros de conflicto en `Conflicts/` con las copias de PC y Android. Para restaurar una campaña, cierra ambos juegos, respalda tu progreso actual, desactiva temporalmente la sincronización automática y usa **Ajustes → Datos del juego → Importar datos** con el ZIP elegido. Para restaurar, usa el ZIP exportado desde beta.4 o posterior. La sincronización queda en pausa. Comprueba tus sectores y vuelve a vincular la carpeta original cuando quieras continuar.
 
 ## Compatibilidad y soporte
 
-- Se puede leer un último paquete de 0.2.0 o 0.3.0-beta.1 si coincide la versión del juego. Actualiza ambos dispositivos antes de publicar una respuesta. Las elecciones de campaña usan el protocolo 2.
-- El mod también compila y pasa las pruebas automatizadas con 160.4 y 160.8. Las pruebas dentro del juego se hicieron con 159.7. Linux y macOS siguen sin probarse. iOS no puede cargar este mod Java.
+- Se puede leer un último paquete de 0.2.0, 0.3.0-beta.1, 0.3.0-beta.2 o 0.3.0-beta.3 si coincide la versión del juego. Actualiza ambos dispositivos antes de publicar una respuesta. Las elecciones de campaña usan el protocolo 2.
+- Se verificó la ida y vuelta de una campaña entre Windows y un emulador Android con 159.7, y entre Windows y un Galaxy A55 con Android 16 y el juego 160.5. El mod también compila y pasa las pruebas automatizadas con 160.4 y 160.8. El cliente de Windows 160.8 bloqueó correctamente una transferencia de 159.7. Linux y macOS siguen sin probarse. iOS no puede cargar este mod Java.
 - Al reportar un fallo indica las versiones del juego y del mod, la plataforma, el estado visible y los últimos pasos. Omite rutas e identificadores privados. Usa [GitHub Issues](https://github.com/SoyKogy/MinSync/issues) o contacta a **@SoyKogy** en Discord.
 - Para compilar y verificar el mod, consulta la [guía de contribución](CONTRIBUTING.md), la [lista de pruebas](docs/MANUAL_QA.md) y las [instrucciones de publicación](docs/RELEASING.md).
 

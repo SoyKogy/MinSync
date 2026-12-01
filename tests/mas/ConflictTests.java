@@ -55,6 +55,69 @@ class ConflictTests {
         return new SyncCoordinator(role, opener);
     }
 
+    @Test void linksOneFolderAndProtectsExistingSettings() throws Exception {
+        Core.settings = new Settings();
+        Fi data = root.child("fresh/data"), shared = root.child("fresh/Syncthing");
+        Core.settings.setDataDirectory(data);
+        Core.settings.load();
+        shared.child("Android").mkdirs();
+        SyncCoordinator device = new SyncCoordinator("pc", opener);
+        device.connect(shared.absolutePath());
+        assertTrue(Core.settings.getBool("mas-enable-import"));
+        assertTrue(Core.settings.getBool("mas-enable-export"));
+        assertEquals("MinSync", Core.settings.getString("mas-sync-child"));
+        Core.settings.put("lastBuild", 159);
+        Core.settings.put("lastBuildString", "159.7");
+        assertNull(device.exportIfEnabled());
+        assertFalse(shared.child("MinSync").exists());
+        Fi syncedBackup = root.child("second-share");
+        syncedBackup.child(".stfolder").mkdirs();
+        syncedBackup.child("local").mkdirs();
+        assertThrows(IOException.class, () -> device.chooseBackup(syncedBackup.child("local").absolutePath()));
+        device.backupStore().writeString("AutoSync/example", "local only");
+        assertTrue(data.child("minsync-backups/AutoSync/example").exists());
+        save("new campaign");
+        assertNotNull(device.exportIfEnabled());
+        assertTrue(shared.child("MinSync/pc/slot-a.zip").exists());
+        assertFalse(shared.child("AutoSync").exists());
+        Core.settings.put("mas-enable-import", false);
+        device.connect(shared.absolutePath());
+        assertFalse(Core.settings.getBool("mas-enable-import"));
+        Fi wrong = root.child("other");
+        wrong.mkdirs();
+        assertThrows(IOException.class, () -> device.connect(wrong.absolutePath()));
+        assertEquals(shared.absolutePath(), Core.settings.getString("mas-sync-location"));
+        device.connect(shared.child("MinSync").absolutePath());
+        assertEquals("", Core.settings.getString("mas-sync-child"));
+    }
+
+    @Test void relinksLegacyFolderThroughItsParentAndKeepsCustomBackups() throws Exception {
+        SyncCoordinator device = open("pc");
+        Fi parent = root.child("legacy");
+        new ExportManager().copyTree(root.child("pc/shared"), parent.child("AutoSync"));
+        device.connect(parent.absolutePath());
+        assertEquals("AutoSync", Core.settings.getString("mas-sync-child"));
+        device.backupStore().writeString("example", "still custom");
+        assertTrue(root.child("pc/backup/example").exists());
+        new ExportManager().copyTree(root.child("pc/shared"), parent.child("MinSync"));
+        assertThrows(IOException.class, () -> device.connect(parent.absolutePath()));
+        assertEquals("AutoSync", Core.settings.getString("mas-sync-child"));
+    }
+
+    @Test void upgradeFinishesBetaTwoDecisionWithItsOriginalBackups() throws Exception {
+        SyncCoordinator device = open("android");
+        device.confirm(device.review(), "android");
+        SyncState state = SyncState.load();
+        SyncManifest staged = SyncManifest.fromJson(state.pendingDecision);
+        staged.modVersion = "0.3.0-beta.2";
+        state.pendingDecision = staged.toJson();
+        state.save();
+        device = open("android");
+        assertThrows(IOException.class, () -> open("android").chooseBackup(""));
+        assertTrue(device.importIfNeeded());
+        assertEquals("android", campaign().readString());
+    }
+
     void deliver(String from, String to) throws IOException {
         new ExportManager().copyTree(root.child(from + "/shared/" + from), root.child(to + "/shared/" + from));
     }
@@ -69,7 +132,7 @@ class ConflictTests {
         SyncCoordinator.Review comparison = device.review();
         assertEquals(1, comparison.local.saves);
         assertEquals(1, comparison.remote.saves);
-        assertEquals("sector-campaign", comparison.local.changedSaves(comparison.remote));
+        assertEquals("sector-campaign", comparison.local.changedSaves(comparison.local.differingSaves(comparison.remote), 5));
         device.confirm(comparison, winner);
         assertEquals(initiator, campaign().readString());
         assertThrows(IOException.class, () -> open(initiator).confirm(comparison, winner));
@@ -228,24 +291,68 @@ class ConflictTests {
         pc.confirm(pc.review(), "pc");
         Fi conflicts = root.child("pc/backup/Conflicts");
         for (Fi file : conflicts.list()) if (file.name().endsWith("-android.zip")) assertTrue(file.delete());
+        assertEquals("mas-error-decision-backup", MindustryAutomaticSync.failureKey(
+                assertThrows(IOException.class, pc::validatePendingImport)));
         assertThrows(IOException.class, open("pc")::importIfNeeded);
         assertEquals("pc", campaign().readString());
         assertFalse(root.child("pc/shared/pc/slot-b.json").exists());
+        assertTrue(pc.canReconsider());
+        pc.reconsider();
+        pc.confirm(pc.review(), "android");
+        assertTrue(pc.validatePendingImport());
+        assertEquals("pc", campaign().readString());
+        assertTrue(open("pc").importIfNeeded());
+        assertEquals("android", campaign().readString());
     }
 
-    @Test void freshProfileWithCampaignRequiresChoiceAndHotRecoveryDefers() throws Exception {
+    @Test void comparesEqualUnlockCountsAndShowsChangesBeyondThePreview() throws Exception {
+        open("pc");
+        Core.settings.put("first-unlocked", true);
+        CampaignReview first = CampaignReview.local();
+        Core.settings.remove("first-unlocked");
+        Core.settings.put("second-unlocked", true);
+        for (int i = 1; i <= 6; i++) campaign().sibling("sector-" + i + ".msav").writeString("test", false);
+        CampaignReview second = CampaignReview.local();
+        assertEquals(first.unlocks, second.unlocks);
+        assertEquals("first", first.exclusiveUnlocks(second).first());
+        assertEquals("second", second.exclusiveUnlocks(first).first());
+        assertFalse(second.changedSaves(second.differingSaves(first), 5).contains("sector-6"));
+        assertTrue(second.changedSaves(second.differingSaves(first), 6).contains("sector-6"));
+    }
+
+    @Test void backupsRemainReadableWithoutValidLocalHistory() throws Exception {
+        open("pc").backupStore().writeString("AutoSync/sample", "preserved");
+        Fi state = SyncState.file(), fallback = state.sibling(state.name() + ".bak");
+        String valid = state.readString();
+        fallback.writeString(valid, false);
+        state.writeString("{broken", false);
+        assertEquals(SyncState.fromJson(valid).deviceId, SyncState.load().deviceId);
+        fallback.writeString("{broken", false);
+        assertEquals("mas-error-local-state", MindustryAutomaticSync.failureKey(assertThrows(IOException.class, SyncState::load)));
+        assertTrue(state.delete());
+        assertEquals("mas-error-local-state", MindustryAutomaticSync.failureKey(assertThrows(IOException.class, SyncState::load)));
+        Core.settings.remove("mas-sync-location");
+        assertEquals("preserved", SyncCoordinator.configuredBackups(opener).readString("AutoSync/sample"));
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"sector", "research", "schematic"})
+    void freshProfileWithCampaignRequiresChoiceAndHotRecoveryDefers(String progress) throws Exception {
         root = root.child("new-pair");
         SyncCoordinator first = open("android");
         save("android");
         assertNotNull(first.exportIfEnabled());
         new ExportManager().copyTree(root.child("android/shared"), root.child("pc/shared"));
         SyncCoordinator pc = open("pc");
-        save("existing pc campaign");
+        if (progress.equals("sector")) save("existing pc campaign");
+        if (progress.equals("research")) Core.settings.put("copper-wall-unlocked", true);
+        if (progress.equals("schematic")) Core.settings.getDataDirectory().child("schematics/first.msch").writeString("design", false);
+        Core.settings.forceSave();
+        String original = CampaignReview.local().fingerprint;
         assertThrows(SyncCoordinator.Divergence.class, pc::importIfNeeded);
         Core.settings.getDataDirectory().child("mas-transaction/journal.txt").writeString("APPLYING", false);
         Vars.clientLoaded = true;
         assertThrows(IOException.class, () -> open("pc"));
-        assertEquals("existing pc campaign", campaign().readString());
+        assertEquals(original, CampaignReview.local().fingerprint);
     }
 
     void fail(String folder, String method, String path, String message) {

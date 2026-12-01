@@ -43,8 +43,8 @@ A delay cannot make those objects fresh. There is no clean public API that atomi
 | Hot install/update/reload | No import; show restart-required status. |
 | Syncthing finishes while game is open | No live import or watcher-triggered replacement; next cold start consumes it. |
 | Active sector | Safe only through the cold-start rule; otherwise deferred. |
-| Inactive sectors | Loaded from imported settings during startup; manual autosave/restart QA remains required. |
-| Next autosave | Must operate on objects created from imported disk state; real-device regression QA remains required. |
+| Inactive sectors | Loaded from imported settings during startup. The inactive mod-added sector also reopened on the Galaxy A55 after two restarts. |
+| Next autosave | Normal autosaves preserved the incoming Erekir change during the 160.5 phone and Windows round trip. |
 | Mod-added planets | Generic keys are imported and not restored from device-local settings; both devices still need identical content mods. |
 | Forced close during import | Journal recovery finishes committed state or validates/restores the previous snapshot before clearing live managed data. |
 

@@ -65,6 +65,16 @@ class CoreTests {
     }
 
     @Test
+    void hidesAnInterruptedBackupUntilVerificationFinishes() {
+        String name = "pre-import-1700000000000-12345678-1234-4123-8123-123456789abc.zip";
+        arc.struct.Seq<String> files = arc.struct.Seq.with(name);
+        assertTrue(SyncCoordinator.completedBackup(name, files));
+        files.add(name + ".pending.json");
+        assertFalse(SyncCoordinator.completedBackup(name, files));
+        assertFalse(SyncCoordinator.completedBackup(name + ".pending.json", files));
+    }
+
+    @Test
     void keepsMetadataAndTranslationsAligned() throws Exception {
         List<String> base = bundleKeys(Path.of("assets", "bundles", "bundle.properties"));
         List<String> spanish = bundleKeys(Path.of("assets", "bundles", "bundle_es.properties"));
@@ -303,7 +313,7 @@ class CoreTests {
             SyncCoordinator coordinator = new SyncCoordinator();
             String pcGeneration = coordinator.exportIfEnabled();
             DesktopSyncStore store = new DesktopSyncStore(syncRoot.absolutePath());
-            assertTrue(store.exists("mas-root-id.txt"));
+            assertTrue(store.exists("mas-root-pc.txt"));
 
             SyncState interruptedExport = SyncState.load();
             interruptedExport.producerSequence = 0;
@@ -349,7 +359,7 @@ class CoreTests {
             android.modVersion = "0.2.0";
 
             manager.copyTree(androidArchive, syncRoot.child("android/slot-a.zip"));
-            assertFalse(coordinator.importIfNeeded());
+            assertThrows(IOException.class, coordinator::importIfNeeded);
             android.producerId = SyncState.load().deviceId;
             store.writeString("android/slot-a.json", android.toJson());
             assertThrows(IOException.class, coordinator::importIfNeeded);
@@ -359,9 +369,20 @@ class CoreTests {
             store.writeString("android/slot-a.json", android.toJson());
             assertThrows(IOException.class, coordinator::importIfNeeded);
             manager.copyTree(androidArchive, syncRoot.child("android/slot-a.zip"));
+            SyncStore backups = new DesktopSyncStore(backupRoot.absolutePath());
+            String orphan = "AutoSync/pre-import-1700000000000-" + android.generationId + ".zip";
+            String other = orphan.replace("1700000000000", "1700000000001");
+            backups.writeString(orphan, "partial");
+            backups.writeString(orphan + ".pending.json", "{\"device\":\"" + SyncState.load().deviceId + "\"}");
+            backups.writeString(other, "other device's copy");
+            backups.writeString(other + ".pending.json", "{\"device\":\"" + android.producerId + "\"}");
             assertTrue(coordinator.importIfNeeded());
             assertEquals("android-1", Vars.saveDirectory.child("marker.txt").readString());
-            assertEquals(1, new DesktopSyncStore(backupRoot.absolutePath()).list("AutoSync").size);
+            assertFalse(backups.exists(orphan));
+            assertFalse(backups.exists(orphan + ".pending.json"));
+            assertEquals("other device's copy", backups.readString(other));
+            assertTrue(backups.exists(other + ".pending.json"));
+            assertEquals(3, backups.list("AutoSync").size);
 
             writeProfile("pc-2");
             coordinator.markLocalDirty();

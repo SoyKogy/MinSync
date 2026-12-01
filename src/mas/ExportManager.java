@@ -120,6 +120,45 @@ final class ExportManager {
         }
     }
 
+    /** Build a player-facing restore ZIP without carrying a device's live sync configuration. */
+    void createRecoveryCopy(Fi archive, Fi destination) throws IOException {
+        Fi work = archive.sibling("recovery-export");
+        try {
+            validateArchive(archive);
+            work.mkdirs();
+            extractArchive(archive, work);
+            Fi preferences = work.child("settings.bin");
+            new arc.Settings() {
+                void detachPairing() throws IOException {
+                    setDataDirectory(work);
+                    loadValues(preferences);
+                    for (String key : new java.util.ArrayList<>(values.keySet())) {
+                        if (key.startsWith("mas-")) remove(key);
+                    }
+                    try {
+                        saveValues();
+                    } finally {
+                        // Arc schedules a settings backup on its writer thread.
+                        executor.shutdown();
+                        try {
+                            if (!executor.awaitTermination(30, java.util.concurrent.TimeUnit.SECONDS))
+                                throw new IOException("Restore preferences could not be saved.");
+                        } catch (InterruptedException interrupted) {
+                            Thread.currentThread().interrupt();
+                            throw new IOException("Interrupted while saving restore preferences.", interrupted);
+                        }
+                    }
+                }
+            }.detachPairing();
+            createArchive(work, destination);
+            validateArchive(destination);
+            if (!CampaignReview.archived(archive).fingerprint.equals(CampaignReview.archived(destination).fingerprint))
+                throw new IOException("Recovery copy differs from the backed-up campaign.");
+        } finally {
+            work.deleteDirectory();
+        }
+    }
+
     void validateManagedTree(Fi root) throws IOException {
         Fi settingsFile = root.child("settings.bin");
         if (!settingsFile.exists() || settingsFile.isDirectory()) throw new IOException("Rollback settings are missing.");

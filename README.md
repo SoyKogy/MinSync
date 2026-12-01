@@ -4,18 +4,19 @@
 
 Play your Mindustry campaign on Windows or Android and carry it to the other device with Syncthing. Either device can start the campaign, keep its own progress or choose the other copy.
 
-**Beta 0.3.0-beta.2 · Target game build 159.7.** Install the same game build, mod JAR and content mods on both devices. Keep an independent export of each campaign before pairing.
+**MinSync 0.3.0-beta.4 · Target game build 159.7.** Install the same game build, mod JAR and content mods on both devices. Keep an independent export of each campaign before pairing.
 
-**Download the test build** from the latest successful [GitHub Actions run](https://github.com/SoyKogy/MinSync/actions/workflows/commitTest.yml?query=branch%3Amain). Sign in to GitHub, download the MinSync artifact and extract its JAR. Physical Android QA is still pending.
+**Download beta.4 from GitHub Actions.** Sign in to GitHub and open the latest successful push to `main`. Under **Artifacts**, download `MinSync-<commit>` and extract `MinSync-0.3.0-beta.4.jar` from the ZIP. Import that JAR on both devices. [Open the builds](https://github.com/SoyKogy/MinSync/actions/workflows/commitTest.yml?query=branch%3Amain+event%3Apush)
 
 ## Set it up once
 
+If you already use Syncthing, keep your existing installation. For a first setup, install it on both devices. [Windows installer](https://github.com/Bill-Stewart/SyncthingWindowsSetup/releases/latest) · [Syncthing-Fork for Android](https://github.com/researchxxl/syncthing-android/releases/latest)
+
 1. In Mindustry, use **Settings → Game Data → Export Data** on each device.
-2. Pair both devices in [Syncthing](https://syncthing.net/). Share a dedicated folder, such as `MindustrySync`, and wait until both copies are **Up to Date**.
-3. Install the same universal JAR through **Mods → Import Mod** on both devices. Fully restart the game.
-4. Open **Settings → MinSync**. Select the shared folder itself. The mod writes `pc/`, `android/` and the folder identity directly inside it. If you already have a working protocol folder, keep selecting that exact folder.
-5. Select a separate local backup folder outside Syncthing and the game's data. On Android, allow permanent read and write access. Enable automatic import and export.
-6. On the device with the campaign you want to send first, save and close the game. Wait for Syncthing, then start the other device. If it already has a campaign, compare the two before continuing.
+2. If the devices already share a Syncthing folder, use it. On a fresh setup, pair the devices in Syncthing, share one folder from either device and accept it on the other. You can choose where to keep it on each device. Wait for **Up to Date**. [Syncthing setup guide](https://docs.syncthing.net/intro/getting-started.html#configuring)
+3. Install the same JAR on both through **Mods → Import Mod** and fully restart Mindustry.
+4. On each device, open **Settings → MinSync → Link Syncthing folder** and select that same shared folder. On Android, grant folder access. If the picker only shows “Recent”, open its menu and choose **Show internal storage** when available. MinSync creates its subfolder and keeps backups on the device. Existing installations keep their settings.
+5. On the device with the campaign you want to send first, save and close the game. Wait for Syncthing, then start the other device. If it already has a campaign, compare the two before continuing.
 
 ## Switch devices
 
@@ -23,7 +24,7 @@ Play your Mindustry campaign on Windows or Android and carry it to the other dev
 
 ## When both campaigns changed
 
-From the main menu, open **Settings → MinSync → Recheck pending import → Review campaigns**. The comparison shows recorded unlocks, save counts and the files that differ. When a save contains readable metadata, you can compare its wave and play time on each side. Consider the sectors and research you want to play. File dates and counts cannot tell you which branch you prefer.
+When MinSync detects two different campaigns, open **Settings → MinSync → Review campaigns** from the main menu. If the other copy just arrived, tap **Recheck pending import**. Compare unlocks exclusive to each campaign, differing saves and, when available, wave and play time. If there are more than five differences of either kind, you can expand the full list.
 
 | Your choice | What happens |
 | --- | --- |
@@ -40,18 +41,20 @@ When you reconnect, let Syncthing finish, restart the other device, allow its re
 | Status | What to do |
 | --- | --- |
 | Incomplete package or checksum error | Wait for Syncthing on both devices. Recheck from settings, then fully restart when the package is ready. |
+| Syncthing on Android reports a `chmod` error | Enable **Ignore Permissions** for that shared folder in Syncthing and wait for **Up to Date**. |
 | Incompatible version | Compare the game and mod versions on both devices, including the build that produced the pending package. A game update does not convert an older package. |
 | Permission, backup or storage error | Reselect the original folders, grant write access or free space. Recheck before continuing. |
+| A backup for a choice is missing | If **Compare again** appears, the choice is still pending. Discard it, review both campaigns and confirm again to create verified backups. |
 | Syncthing conflict file or unexpected device identity | Preserve the shared folder and both campaigns. Resolve the storage or device issue before retrying. Campaign choices are available only for valid, verified snapshots. |
 
 ## Backups and recovery
 
-The local backup folder holds up to **10** pre-import ZIPs in `AutoSync/`, **5** failed imports in `FailedImports/`, and **5** conflict records in `Conflicts/` with the PC and Android copies. To restore a campaign, close both games, preserve any current progress, temporarily disable automatic sync, and use **Settings → Game Data → Import Data** with the chosen ZIP. Check the campaign before re-enabling sync.
+Open **Settings → MinSync → Campaign backups** and choose a copy to export its ZIP. The local backup folder holds up to **10** pre-import ZIPs in `AutoSync/`, **5** failed imports in `FailedImports/`, and **5** conflict records in `Conflicts/` with the PC and Android copies. To restore a campaign, close both games, preserve any current progress, temporarily disable automatic sync, and use **Settings → Game Data → Import Data** with the chosen ZIP. Use the ZIP exported by beta.4 or later for this restore. It leaves sync paused. Check your sectors, then link the original folder when ready.
 
 ## Compatibility and support
 
-- A final package from 0.2.0 or 0.3.0-beta.1 can be read when its game build matches. Upgrade both devices before publishing a response. Conflict decisions use protocol 2.
-- Compilation and automated tests also pass against 160.4 and 160.8. In-game testing here used 159.7. Linux and macOS are untested. iOS cannot load this Java mod.
+- A final package from 0.2.0, 0.3.0-beta.1, 0.3.0-beta.2 or 0.3.0-beta.3 can be read when its game build matches. Upgrade both devices before publishing a response. Conflict decisions use protocol 2.
+- Campaigns made a full round trip between Windows and emulated Android on 159.7, and between Windows and a Galaxy A55 running Android 16 on 160.5. The mod also builds and passes automated tests on 160.4 and 160.8. A Windows 160.8 client correctly blocked a 159.7 transfer. Linux and macOS are untested. iOS cannot load this Java mod.
 - For a bug report include game and mod versions, platform, the visible status and the last handoff steps. Remove private paths and IDs. Use [GitHub Issues](https://github.com/SoyKogy/MinSync/issues) or contact **@SoyKogy** on Discord.
 - For builds and validation see the [contributor guide](CONTRIBUTING.md), [QA checklist](docs/MANUAL_QA.md) and [release instructions](docs/RELEASING.md).
 
