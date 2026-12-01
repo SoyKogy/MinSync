@@ -1,0 +1,2 @@
+mod.hjson text eol=lf
+assets/bundles/*.properties text eol=lf

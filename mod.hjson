@@ -1,23 +1,23 @@
 #the mod name as displayed in-game
-displayName: "Auto Sync"
+displayName: "MinSync"
 
 #the internal name of your mod
 name: "mas"
 
 #your name
-author: "ascpial"
+author: "SoyKogy (fork), based on the original by ascpial"
 
 #the fully qualified main class of the mod
 main: "mas.MindustryAutomaticSync"
 
 #the mod description as seen in the mod dialog
-description: "Automatically export and import your save."
+description: "Safely sync Mindustry progress through Syncthing. / Sincroniza de forma segura el progreso mediante Syncthing."
 
 #the mod version
-version: 0.1
+version: 0.3.0-beta.2
 
 #the minimum game build required to run this mod
-minGameVersion: 154
+minGameVersion: "159.7"
 
 #this is a java mod
 java: true

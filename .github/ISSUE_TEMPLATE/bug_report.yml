@@ -1,0 +1,83 @@
+name: Bug report
+description: Report a synchronization, backup, recovery, or user-interface failure.
+title: "[Bug]: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Stop using both devices until the issue is understood. Preserve the shared protocol folder and local backups. Remove personal paths, SAF URIs, Syncthing device IDs, and generation/device UUIDs from everything you post.
+  - type: input
+    id: mod-version
+    attributes:
+      label: Mod version and JAR SHA-256
+      placeholder: 0.3.0-beta.2, SHA-256 …
+    validations:
+      required: true
+  - type: input
+    id: game-version
+    attributes:
+      label: Mindustry version on both devices
+      placeholder: Device A …; Device B …
+    validations:
+      required: true
+  - type: input
+    id: platforms
+    attributes:
+      label: Platforms and Syncthing client versions
+      placeholder: Windows …; Android …; Syncthing …
+    validations:
+      required: true
+  - type: dropdown
+    id: direction
+    attributes:
+      label: Transfer direction
+      options:
+        - PC to Android
+        - Android to PC
+        - Not transfer-specific
+    validations:
+      required: true
+  - type: dropdown
+    id: lifecycle
+    attributes:
+      label: Receiver lifecycle
+      options:
+        - Fully stopped, then cold-started
+        - Resumed from background
+        - Mod installed or reloaded in a running game
+        - Unknown
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Reproduction steps
+      description: Include when Syncthing reported Up to Date and when each game process was open or closed.
+    validations:
+      required: true
+  - type: textarea
+    id: status
+    attributes:
+      label: Exact visible status or error
+      description: Paste text, not personal screenshots unless they are sanitized.
+    validations:
+      required: true
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Safety checks
+      options:
+        - label: I stopped using both devices and preserved the pending package.
+        - label: I checked whether a sync-conflict file exists.
+        - label: I confirmed whether a pre-import backup exists and can be opened.
+        - label: I removed personal paths, URIs, IDs, and unrelated save data.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Sanitized logs or manifest details
+      render: text
+  - type: textarea
+    id: extra
+    attributes:
+      label: Additional context

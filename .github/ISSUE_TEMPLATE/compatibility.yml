@@ -1,0 +1,45 @@
+name: Compatibility report
+description: Report success or failure on a Mindustry, OS, Android, Java, or Syncthing version.
+title: "[Compatibility]: "
+labels: [compatibility]
+body:
+  - type: input
+    id: mod
+    attributes:
+      label: Mod version and JAR SHA-256
+    validations:
+      required: true
+  - type: input
+    id: game
+    attributes:
+      label: Exact Mindustry build on both devices
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: OS/Android, architecture, Java, and Syncthing versions
+    validations:
+      required: true
+  - type: checkboxes
+    id: exercised
+    attributes:
+      label: Tested behavior
+      options:
+        - label: Universal JAR installed through Mindustry's mod manager.
+        - label: PC to Android cold-start import and backup passed.
+        - label: Android to PC cold-start import and backup passed.
+        - label: Imported sector survived a normal autosave and two restarts.
+        - label: English and Spanish status/error screens were reviewed.
+        - label: A planet added by a content mod was tested.
+  - type: textarea
+    id: result
+    attributes:
+      label: Result and exact failure, if any
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Sanitized notes
+      description: Do not post personal paths, SAF URIs, device IDs, generation UUIDs, or save contents.

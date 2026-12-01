@@ -1,54 +1,66 @@
-# Mindustry Auto Sync
+# MinSync
 
-Mindustry Auto Sync (MAS for short) is a Java mod that allows you to export your save to a file on your system.
+[Español](README.es.md)
 
-When the game starts, this mod also (optionally) checks the file, and, if it is newer, loads it seamlessly.
+Play your Mindustry campaign on Windows or Android and carry it to the other device with Syncthing. Either device can start the campaign, keep its own progress or choose the other copy.
 
-Using a file synchronization app like Google Drive or Syncthing, this means you can **synchronize your Mindustry save accross devices**.
+**Beta 0.3.0-beta.2 · Target game build 159.7.** Install the same game build, mod JAR and content mods on both devices. Keep an independent export of each campaign before pairing.
 
-The mod has been tested on **Linux** and **Android**.
-The mod should also work on Windows and MacOS, though I never tested it.
+**Download the test build** from the latest successful [GitHub Actions run](https://github.com/SoyKogy/MinSync/actions/workflows/commitTest.yml?query=branch%3Amain). Sign in to GitHub, download the MinSync artifact and extract its JAR. Physical Android QA is still pending.
 
-iOS devices cannot be supported. It's not possible to load Java mods on iOS.
-Even if it was possible, it requires iOS specific APIs and I don't have any Apple devices to test the mod on.
+## Set it up once
 
-## Using the mod
+1. In Mindustry, use **Settings → Game Data → Export Data** on each device.
+2. Pair both devices in [Syncthing](https://syncthing.net/). Share a dedicated folder, such as `MindustrySync`, and wait until both copies are **Up to Date**.
+3. Install the same universal JAR through **Mods → Import Mod** on both devices. Fully restart the game.
+4. Open **Settings → MinSync**. Select the shared folder itself. The mod writes `pc/`, `android/` and the folder identity directly inside it. If you already have a working protocol folder, keep selecting that exact folder.
+5. Select a separate local backup folder outside Syncthing and the game's data. On Android, allow permanent read and write access. Enable automatic import and export.
+6. On the device with the campaign you want to send first, save and close the game. Wait for Syncthing, then start the other device. If it already has a campaign, compare the two before continuing.
 
-First, I recommend installing a file synchronization app and making sure it works on both devices.
-You need to synchronize a folder on desktop, and have it appear in the Files app on Android.
+## Switch devices
 
-Once you got that working, I recommend following these steps, **in order** :
+**Save and close → wait for Syncthing → start the other device.** Check **Settings → MinSync** before entering a sector. On Android, fully close the game when switching devices. Resuming a background session keeps the campaign already loaded in memory.
 
-- **Make a backup of your save - things will go wrong.**
-- Install the mod on device 1
-- Setup the mod (in the settings) to export to your synchronized Drive folder (enable import and export)
-- Quit the game and make sure the file has been created
-- On device 2, in Mindustry, go to Settings > Game Data > Import Data, and import the save **from the synchronized folder** (this makes sure you have the right mod version and the right files)
-- On device 2, go into Settings > Auto Sync and configure the mod to export to the right location (it will, at the start, use the location of your previous device
+## When both campaigns changed
 
-At this point, everything should be working!
+From the main menu, open **Settings → MinSync → Recheck pending import → Review campaigns**. The comparison shows recorded unlocks, save counts and the files that differ. When a save contains readable metadata, you can compare its wave and play time on each side. Consider the sectors and research you want to play. File dates and counts cannot tell you which branch you prefer.
 
-Regularly make offline backup of your save. Issue will happen, and you don't want to lose your progress.
+| Your choice | What happens |
+| --- | --- |
+| **Keep this device** | Continue with the campaign on the device in your hand. |
+| **Use remote save** | Continue with the complete copy already delivered by Syncthing. |
+| **Cancel** | Close the comparison. Both campaigns remain available. |
 
-## Limitations
+Confirm the named campaign, then fully restart **this device**. Both copies are backed up first. You can play the chosen campaign offline, including on Android while your PC is away. A branch that has never arrived is unavailable for comparison.
 
-The most important limitation is that you cannot use two devices connected to the same save at the same moment.
-If you open two games at the same time, the game that closes last will overwrite the exported file.
+When you reconnect, let Syncthing finish, restart the other device, allow its response to sync, then restart here. New play on the branch you chose is preserved when the matching response arrives. If both devices made opposite choices offline or either branch changed independently, the mod leaves the campaigns available for another comparison. Either device can revise its choice.
 
-The file will only get imported when the game starts. If the save gets changed while the game is opened, it will likely get overwritten when the game closes.
+## If synchronization stops
 
-iOS devices cannot, and will not, be supported.
+| Status | What to do |
+| --- | --- |
+| Incomplete package or checksum error | Wait for Syncthing on both devices. Recheck from settings, then fully restart when the package is ready. |
+| Incompatible version | Compare the game and mod versions on both devices, including the build that produced the pending package. A game update does not convert an older package. |
+| Permission, backup or storage error | Reselect the original folders, grant write access or free space. Recheck before continuing. |
+| Syncthing conflict file or unexpected device identity | Preserve the shared folder and both campaigns. Resolve the storage or device issue before retrying. Campaign choices are available only for valid, verified snapshots. |
 
-## Neat things
+## Backups and recovery
 
-Since you can choose to enable only export, you can use this mod to automate a backup of your file.
+The local backup folder holds up to **10** pre-import ZIPs in `AutoSync/`, **5** failed imports in `FailedImports/`, and **5** conflict records in `Conflicts/` with the PC and Android copies. To restore a campaign, close both games, preserve any current progress, temporarily disable automatic sync, and use **Settings → Game Data → Import Data** with the chosen ZIP. Check the campaign before re-enabling sync.
 
-Since you can choose to enable only import, you can use the mod to create "read-only" devices, which won't export files and avoid collisions.
+## Compatibility and support
 
-## Reporting issues
+- A final package from 0.2.0 or 0.3.0-beta.1 can be read when its game build matches. Upgrade both devices before publishing a response. Conflict decisions use protocol 2.
+- Compilation and automated tests also pass against 160.4 and 160.8. In-game testing here used 159.7. Linux and macOS are untested. iOS cannot load this Java mod.
+- For a bug report include game and mod versions, platform, the visible status and the last handoff steps. Remove private paths and IDs. Use [GitHub Issues](https://github.com/SoyKogy/MinSync/issues) or contact **@SoyKogy** on Discord.
+- For builds and validation see the [contributor guide](CONTRIBUTING.md), [QA checklist](docs/MANUAL_QA.md) and [release instructions](docs/RELEASING.md).
 
-If you have an issue with the mod, don't hesitate to open an issue!
+## AI authorship notice
 
-This will be especially useful for platforms I don't test on, such as Windows.
+> This fork was conceived, structured, and directed by SoyKogy, while its code and documentation were written entirely by AI. Unexpected bugs may exist. If you encounter any problem, please open a GitHub issue or contact @SoyKogy on Discord.
 
-Feature requests are accepted, but as I feel like the mod is feature complete, they will probably get closed quickly.
+## Origin, credits, and license
+
+This is an independent fork of [ascpial/MindustryAutoSync](https://github.com/ascpial/MindustryAutoSync), originally created by **ascpial**. Thank you to the original author for the project and its foundation. No pull request to the original repository is planned.
+
+The project remains licensed under the **GNU General Public License v3.0**. See [LICENSE](LICENSE). Modified versions must preserve the applicable copyright and license notices and provide the corresponding source under GPL-3.0.

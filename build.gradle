@@ -1,8 +1,9 @@
 apply plugin: "java"
 
-version = '1.0'
+version = '0.3.0-beta.2'
 
 sourceSets.main.java.srcDirs = ["src"]
+sourceSets.test.java.srcDirs = ["tests"]
 
 repositories{
     mavenCentral()
@@ -11,65 +12,59 @@ repositories{
 
     //Downloads the server-release JAR file from Mindustry releases; does not use any real repository. Surprisingly, this is the most reliable option.
     ivy{
-        url 'https://github.com/'
+        url = 'https://github.com/'
         patternLayout{artifact '/[organisation]/[module]/releases/download/[revision]/dependencies.jar'}
         metadataSources{ artifact() }
     }
 
     //"Latest" option to depend on BE builds.
     ivy{
-        url 'https://github.com/'
+        url = 'https://github.com/'
         patternLayout{artifact '/[organisation]/[module]/releases/download/master/[revision].jar'}
         metadataSources{ artifact() }
     }
 
-    //Do the same with jabel
-    ivy{
-        url 'https://github.com/'
-        patternLayout{artifact '/[organisation]/[module]/releases/download/[revision]/jabel.jar'}
-        metadataSources{ artifact() }
-    }
 }
 
 java{
-    targetCompatibility = 8
+    targetCompatibility = JavaVersion.VERSION_17
     sourceCompatibility = JavaVersion.VERSION_17
 }
 
 ext{
-    mindustryVersion = 'v156' //the build number that this mod is made for
-    jabelVersion = "93fde537c7"
+    mindustryVersion = findProperty('mindustryVersion') ?: 'v159.7'
     isWindows = System.getProperty("os.name").toLowerCase().contains("windows")
     sdkRoot = System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT")
 }
 
-//java 8 backwards compatibility flag
-allprojects{
-    tasks.withType(JavaCompile).tap{
-        configureEach{
-            options.compilerArgs.addAll(['--release', '8'])
-        }
-    }
-}
+def artifactBaseName = 'MinSync'
+def librariesDirectory = layout.buildDirectory.dir("libs")
+def desktopJarFile = layout.buildDirectory.file("libs/${artifactBaseName}Desktop.jar")
+def androidJarFile = layout.buildDirectory.file("libs/${artifactBaseName}Android.jar")
+def desktopContents = zipTree(desktopJarFile)
+def androidContents = zipTree(androidJarFile)
 
 dependencies{
     def useLatest = false //set to "true" to always depend on the newest version of mindustry
 
     compileOnly useLatest ? "Anuken:MindustryBuilds:latest" : "Anuken:Mindustry:$mindustryVersion"
 
-    annotationProcessor "Anuken:jabel:v1.0.0"
+    compileOnly "com.github.Anuken.Arc:arc-core:208a754044"
+    compileOnly "com.github.Anuken.Arc:backend-android:208a754044"
 
-    compileOnly "com.github.Anuken.Arc:arc-core:b1b048e64f"
-    compileOnly "com.github.Anuken.Arc:backend-android:b1b048e64f"
+    testImplementation useLatest ? "Anuken:MindustryBuilds:latest" : "Anuken:Mindustry:$mindustryVersion"
+    testImplementation "org.junit.jupiter:junit-jupiter:5.11.4"
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher:1.11.4"
 
-    def version, highestVersion
-    new File((String)sdkRoot, "/platforms").eachFileMatch ~/android-\d+/, {
-        version = it.name.find(/\d+/).toInteger()
-        highestVersion = version > highestVersion ? version : highestVersion
+    if(sdkRoot){
+        def platformRoot = new File((String)sdkRoot, "/platforms").listFiles()?.findAll{ new File(it, "android.jar").exists() }
+                ?.max{ it.name.find(/\d+/).toInteger() }
+        if(platformRoot) compileOnly files(new File(platformRoot, "android.jar").absolutePath)
     }
+}
 
-    def sdkFile = new File((String)sdkRoot, "/platforms/android-${highestVersion}/android.jar")
-    if(sdkFile.exists()) compileOnly files(sdkFile.absolutePath)
+test{
+    useJUnitPlatform()
 }
 
 tasks.register('jarAndroid'){
@@ -78,23 +73,33 @@ tasks.register('jarAndroid'){
     doLast{
         if(!sdkRoot || !new File(sdkRoot).exists()) throw new GradleException("No valid Android SDK found. Ensure that ANDROID_HOME is set to your Android SDK directory.")
 
-        def platformRoot = new File("$sdkRoot/platforms/").listFiles().sort().reverse().find{ f -> new File(f, "android.jar").exists() }
+        def platformRoot = new File("$sdkRoot/platforms/").listFiles().findAll{ f -> new File(f, "android.jar").exists() }
+                .max{ f -> f.name.find(/\d+/).toInteger() }
 
         if(!platformRoot) throw new GradleException("No android.jar found. Ensure that you have an Android platform installed.")
 
-        //collect dependencies needed for desugaring
-        def dependencies = (configurations.compileClasspath.asList() + configurations.runtimeClasspath.asList() + [new File(platformRoot, "android.jar")]).collect{ "--classpath $it.path" }.join(" ")
-
-        def d8 = isWindows ? "d8.bat" : "d8"
+        def buildToolsRoot = new File("$sdkRoot/build-tools/").listFiles().findAll{ f -> new File(f, isWindows ? "d8.bat" : "d8").exists() }
+                .max{ f -> f.name.tokenize('.').collect{ it.toInteger() } }
+        if(!buildToolsRoot) throw new GradleException("No Android build tools with D8 were found.")
+        def d8 = new File(buildToolsRoot, isWindows ? "d8.bat" : "d8")
 
         //dex and desugar files - this requires d8 in your PATH
-        "$d8 $dependencies --min-api 14 --output ${project.name}Android.jar ${project.name}Desktop.jar"
-                .execute(null, new File("build/libs")).waitForProcessOutput(System.out, System.err)
+        def libraries = librariesDirectory.get().asFile
+        def androidJar = androidJarFile.get().asFile
+        androidJar.delete()
+        def command = isWindows ? ["cmd", "/c", d8.absolutePath] : [d8.absolutePath]
+        (configurations.compileClasspath.asList() + configurations.runtimeClasspath.asList() + [new File(platformRoot, "android.jar")]).each{
+            command.addAll(["--classpath", it.path])
+        }
+        command.addAll(["--min-api", "21", "--output", "${artifactBaseName}Android.jar", "${artifactBaseName}Desktop.jar"])
+        def process = command.execute(null, libraries)
+        process.waitForProcessOutput(System.out, System.err)
+        if(process.exitValue() != 0 || !androidJar.exists()) throw new GradleException("D8 failed to create the Android JAR.")
     }
 }
 
 jar{
-    archiveFileName = "${project.name}Desktop.jar"
+    archiveFileName = "${artifactBaseName}Desktop.jar"
 
     from{
         configurations.runtimeClasspath.collect{ it.isDirectory() ? it : zipTree(it) }
@@ -107,18 +112,60 @@ jar{
     from("assets/"){
         include "**"
     }
+
+    from("assets/sprites/setting-category.png"){
+        rename{ "icon.png" }
+    }
 }
 
-tasks.register('deploy', Jar){
+def deployTask = tasks.register('deploy', Jar){
+    dependsOn test
     dependsOn jarAndroid
     dependsOn jar
-    archiveFileName = "${project.name}.jar"
+    archiveFileName = "${artifactBaseName}-${project.version}.jar"
 
-    from{ [zipTree("build/libs/${project.name}Desktop.jar"), zipTree("build/libs/${project.name}Android.jar")] }
+    from desktopContents, androidContents
 
     doLast{
-        delete{
-            delete "build/libs/${project.name}Android.jar"
+        androidJarFile.get().asFile.delete()
+        desktopJarFile.get().asFile.delete()
+    }
+}
+
+tasks.register('verifyUniversalJar'){
+    dependsOn deployTask
+    doLast{
+        def artifact = deployTask.get().archiveFile.get().asFile
+        def zip = new java.util.zip.ZipFile(artifact)
+        try{
+            def names = []
+            zip.entries().each{ entry -> names.add(entry.name) }
+            def duplicates = names.groupBy{ it }.findAll{ name, entries -> entries.size() > 1 }.keySet()
+            if(!duplicates.isEmpty()) throw new GradleException("Duplicate JAR entries: ${duplicates}")
+            if(!names.contains("classes.dex") || !names.contains("mod.hjson") || !names.contains("icon.png")){
+                throw new GradleException("Universal JAR is missing Android, mod, or icon metadata.")
+            }
+            if(names.any{ it.startsWith("mindustry/") || it.startsWith("arc/") || it.startsWith("android/") }){
+                throw new GradleException("Universal JAR contains platform dependencies.")
+            }
+            def dex = zip.getInputStream(zip.getEntry("classes.dex"))
+            byte[] header = new byte[8]
+            dex.read(header)
+            dex.close()
+            if(new String(header, java.nio.charset.StandardCharsets.US_ASCII) != "dex\n035\u0000"){
+                throw new GradleException("Unexpected DEX version.")
+            }
+        }finally{
+            zip.close()
         }
     }
+}
+
+tasks.withType(AbstractArchiveTask).configureEach{
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}
+
+tasks.withType(JavaCompile).configureEach{
+    options.encoding = 'UTF-8'
 }

@@ -1,251 +1,239 @@
 package mas;
 
 import arc.Core;
-import arc.Files;
 import arc.files.Fi;
-import arc.files.ZipFi;
 import arc.struct.Seq;
-import arc.util.ArcRuntimeException;
-import arc.util.Log;
-import arc.util.Nullable;
 import arc.util.io.Streams;
 
 import java.io.IOException;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.io.OutputStream;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
+import java.util.Enumeration;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 import static arc.Core.settings;
-import static mindustry.Vars.*;
+import static mindustry.Vars.assetCacheDirectory;
+import static mindustry.Vars.customMapDirectory;
+import static mindustry.Vars.saveDirectory;
+import static mindustry.Vars.schematicDirectory;
 
-public class ExportManager {
-    public static final String lastSyncedFilename = "mas_last_synced.txt";
+final class ExportManager {
+    private static final long maxExtractedSize = 2L * 1024L * 1024L * 1024L;
+    private static final int maxEntries = 10000;
 
-    /**
-     * Returns the date of the last recorded save sync.
-     * Returns 0 if we never recorded a save sync.
-     * @return Last save sync, or 0 if never recorded
-      */
-    public long getLastSynced() {
-        Fi dataDir = Core.settings.getDataDirectory();
-        Fi lastModified = dataDir.child(lastSyncedFilename);
-        if (lastModified.exists()) {
-            try {
-                return Long.parseLong(lastModified.readString());
-            } catch (NumberFormatException e) {
-                return 0;
-            }
-        } else {
-            return 0;
-        }
-    }
+    static final String[] managedNames = {
+            "settings.bin",
+            "saves",
+            "maps",
+            "schematics",
+            "assetCache"
+    };
 
-    /**
-     * Sets the date of the last recorded save sync, in a file in the save folder.
-     * @param newValue The new last save sync
-     */
-    public void setLastSynced(long newValue) {
-        Fi dataDir = Core.settings.getDataDirectory();
-        Fi lastModified = dataDir.child(lastSyncedFilename);
-        lastModified.writeString(Long.toString(newValue));
-    }
-
-    /**
-     * Checks if MAS export is currently enabled.
-     */
-    public boolean isExportEnabled() {
-        return Core.settings.getBool("mas-enable-export") && !getSyncLocation().isEmpty();
-    }
-
-    /**
-     * Checks if MAS import is currently enabled.
-     */
-    public boolean isImportEnabled() {
-        return Core.settings.getBool("mas-enable-import") && !getSyncLocation().isEmpty();
-    }
-
-    /**
-     * Gets the current path / URI to the sync file.
-     */
-    public String getSyncLocation() {
-        return Core.settings.getString("mas-export-location");
-    }
-
-    /**
-     * Gets an Arc Fi for the currently set up file.
-     * Returns null if permissions are not sufficient to access the file.
-     */
-    @Nullable
-    public Fi getSyncFile() {
-        if (android) {
-            return new AndroidContentFi(getSyncLocation());
-        } else {
-            return Core.files.get(
-                    getSyncLocation(),
-                    Files.FileType.absolute
-            );
-        }
-    }
-
-    public ExportManager() {}
-
-    /**
-     * Stores an Arc setting, for transient backup.
-     */
-    public static class Setting {
+    static final class Setting {
         private final String key;
         private final Object value;
-        public Setting(String key) {
+
+        Setting(String key) {
             this.key = key;
-            this.value = Core.settings.get(key, Core.settings.getDefault(key));
+            value = Core.settings.get(key, Core.settings.getDefault(key));
         }
 
-        public void apply() {
-            Core.settings.put(this.key, this.value);
+        void apply() {
+            Core.settings.put(key, value);
         }
     }
 
-    /**
-     * Imports a MAS export.
-     * The main difference with Mindustry's implementation of this function is setting backup (avoid changing device
-     * settings such as scaling) and last sync check.
-     * Also checks that MAS is currently enabled.
-     * @param file The file to import from.
-     * @return True if import was successful, or no import is required, false if import failed in some way.
-     * @throws IllegalArgumentException When the provided file is not valid.
-     */
-    public boolean importData(Fi file) throws IllegalArgumentException {
-        if (!isImportEnabled()) {
-            return true;
-        }
-        //filter and save the current settings (graphical, keybinds...) and keep the non-gameplay related ones
-        Seq<Setting> settings_backup = new Seq<>();
+    Seq<Setting> captureLocalSettings() {
+        Seq<Setting> backup = new Seq<>();
         for (String setting : Core.settings.keys()) {
-            if (!setting.startsWith("req-") && !setting.contains("serpulo") && !setting.contains("erekir")
-                    && !setting.contains("unlocked") && !setting.contains("campaign") && !setting.contains("last")) {
-                settings_backup.add(new Setting(setting));
+            if (shouldPreserveLocalSetting(setting)) {
+                backup.add(new Setting(setting));
             }
         }
+        return backup;
+    }
 
-        Fi dest = Core.files.local("zipdata.zip");
-        if (dest.exists()) dest.delete();
-        try {
-            file.copyTo(dest);
-        } catch (ArcRuntimeException e) { // We probably cannot access the original file
+    static boolean shouldPreserveLocalSetting(String setting) {
+        if (setting.startsWith("req-") || setting.contains("unlocked") || setting.contains("campaign") || setting.contains("last")) {
             return false;
         }
-        Fi zipped = new ZipFi(dest);
-
-        Fi base = Core.settings.getDataDirectory();
-        if(!zipped.child("settings.bin").exists()){
-            throw new IllegalArgumentException("Not valid save data.");
-        }
-        Fi lastSyncedFi = zipped.child(lastSyncedFilename);
-        long lastSynced;
-        if (!lastSyncedFi.exists()) {
-            throw new IllegalArgumentException("Not a valid MAS save data (" + lastSyncedFilename + " missing).");
-        }
-        try {
-            String rawLastModified = lastSyncedFi.readString().trim();
-            lastSynced = Long.parseLong(rawLastModified);
-        } catch (NumberFormatException e) {
-            throw new IllegalArgumentException("Not a valid MAS save data (cannot read last modified timestamp).");
-        }
-        if (lastSynced <= getLastSynced()) {
-            Log.info("MAS export is up to date, not importing.");
-            dest.delete();
-            return true;
-        }
-
-        //delete old saves so they don't interfere
-        saveDirectory.deleteDirectory();
-
-        //purge existing tmp data, keep everything else
-        tmpDirectory.deleteDirectory();
-
-        List<String> failed = new ArrayList<>();
-        zipped.walk(f -> {
-            try {
-                f.copyTo(base.child(f.path()));
-            } catch (Exception e) {
-                e.printStackTrace();
-                failed.add(f.path());
+        int sector = setting.lastIndexOf("-s-");
+        if (sector > 0 && setting.endsWith("-info")) {
+            String id = setting.substring(sector + 3, setting.length() - 5);
+            boolean numeric = !id.isEmpty();
+            for (int i = 0; i < id.length(); i++) {
+                if (!Character.isDigit(id.charAt(i))) numeric = false;
             }
-        });
-        dest.delete();
-        if (!failed.isEmpty()) {
-            ui.showInfo("MAS failed to copy some files:\n" + String.join("\n", failed));
+            if (numeric) return false;
         }
-
-        //clear old data
-        settings.clear();
-        //load data so it's saved on exit
-        settings.load();
-        //load previous settings
-        for (Setting setting : settings_backup) {
-            setting.apply();
-        }
-
-        setLastSynced(lastSynced);
-        Log.info("MAS export was older, save imported.");
-
         return true;
     }
 
-    public boolean importData() throws IllegalArgumentException {
-        return importData(getSyncFile());
+    void restoreLocalSettings(Seq<Setting> backup) {
+        settings.clear();
+        settings.load();
+        Seq<String> deviceKeys = new Seq<>();
+        for (String key : settings.keys()) if (shouldPreserveLocalSetting(key)) deviceKeys.add(key);
+        for (String key : deviceKeys) settings.remove(key);
+        for (Setting setting : backup) setting.apply();
+        settings.forceSave();
     }
 
-    /**
-     * Exports Mindustry data to an MAS sync file.
-     * The main difference with Mindustry implementation of this function is the inclusion of the last synced file.
-     * Doesn't check that MAS is currently enabled.
-     * @param file The file to export to.
-     * @throws IOException When the file cannot be written to.
-     * @throws SecurityException On Android if the app doesn't have a persistent URI access to the resource.
-     */
-    public void exportData(Fi file) throws IOException, SecurityException {
-        if (!isExportEnabled());
-        setLastSynced(System.currentTimeMillis());
+    void createArchive(Fi destination) throws IOException {
+        settings.forceSave();
+        createArchive(settings.getDataDirectory(), destination);
+    }
+
+    void createArchive(Fi sourceDirectory, Fi destination) throws IOException {
         Seq<Fi> files = new Seq<>();
-        files.add(Core.settings.getSettingsFile());
-        files.addAll(customMapDirectory.list());
-        files.addAll(saveDirectory.list());
-        // TODO: Implement smarter mod check (for example, blacklist MAS?)
-        files.addAll(modDirectory.list());
-        files.addAll(schematicDirectory.list());
-        files.add(Core.settings.getDataDirectory().child(lastSyncedFilename));
-
-        String base = Core.settings.getDataDirectory().path();
-
-        //add directories
-        for(Fi other : files.copy()){
-            Fi parent = other.parent();
-            while(!files.contains(parent) && !parent.equals(settings.getDataDirectory())){
-                files.add(parent);
-            }
+        files.add(sourceDirectory.child("settings.bin"));
+        for (String name : managedNames) {
+            if (!name.equals("settings.bin")) addTree(files, sourceDirectory.child(name));
         }
 
-        try(OutputStream fos = file.write(false, 2048); ZipOutputStream zos = new ZipOutputStream(fos)){
-            for(Fi add : files){
-                String path = add.path().substring(base.length());
-                if(add.isDirectory()) path += "/";
-                //fix trailing / in path
-                path = path.startsWith("/") ? path.substring(1) : path;
-                zos.putNextEntry(new ZipEntry(path));
-                if(!add.isDirectory()){
-                    try(var stream = add.read()){
-                        Streams.copy(stream, zos);
+        String base = sourceDirectory.path();
+        files.sort((left, right) -> left.path().compareTo(right.path()));
+        destination.parent().mkdirs();
+        try (OutputStream output = destination.write(false, 8192); ZipOutputStream zip = new ZipOutputStream(output)) {
+            for (Fi file : files) {
+                String path = file.path().substring(base.length()).replace('\\', '/');
+                if (path.startsWith("/")) path = path.substring(1);
+                if (file.isDirectory() && !path.endsWith("/")) path += "/";
+                ZipEntry entry = new ZipEntry(path);
+                entry.setTime(0L);
+                zip.putNextEntry(entry);
+                if (!file.isDirectory()) {
+                    try (InputStream input = file.read()) {
+                        Streams.copy(input, zip);
                     }
                 }
-                zos.closeEntry();
+                zip.closeEntry();
             }
         }
     }
 
-    public void exportData() throws IOException {
-        exportData(getSyncFile());
+    void validateManagedTree(Fi root) throws IOException {
+        Fi settingsFile = root.child("settings.bin");
+        if (!settingsFile.exists() || settingsFile.isDirectory()) throw new IOException("Rollback settings are missing.");
+        for (String name : managedNames) {
+            if (name.equals("settings.bin")) continue;
+            Fi directory = root.child(name);
+            if (!directory.exists() || !directory.isDirectory()) throw new IOException("Rollback folder is missing: " + name);
+        }
+    }
+
+    void validateArchive(Fi archive) throws IOException {
+        boolean hasSettings = false;
+        Set<String> roots = new HashSet<>();
+        int entries = 0;
+        long totalSize = 0;
+        Set<String> names = new HashSet<>();
+        byte[] buffer = new byte[8192];
+
+        try (ZipFile zip = new ZipFile(archive.file())) {
+            Enumeration<? extends ZipEntry> zipEntries = zip.entries();
+            while (zipEntries.hasMoreElements()) {
+                ZipEntry entry = zipEntries.nextElement();
+                String path = checkedPath(entry.getName());
+                if (!names.add(path.toLowerCase(Locale.ROOT))) throw new IOException("Duplicate ZIP entry: " + path);
+                if (++entries > maxEntries) throw new IOException("Too many files in sync package.");
+                if (path.equals("settings.bin")) hasSettings = true;
+                if (path.equals("saves/") || path.equals("maps/") || path.equals("schematics/") || path.equals("assetCache/")) roots.add(path);
+                if (!entry.isDirectory()) {
+                    try (InputStream input = zip.getInputStream(entry)) {
+                        int read;
+                        while ((read = input.read(buffer)) != -1) {
+                            totalSize += read;
+                            if (totalSize > maxExtractedSize) throw new IOException("Sync package is too large.");
+                        }
+                    }
+                }
+            }
+        }
+
+        if (!hasSettings) throw new IOException("settings.bin is missing from sync package.");
+        if (roots.size() != 4) throw new IOException("Sync package does not declare the complete managed scope.");
+    }
+
+    void extractArchive(Fi archive, Fi destination) throws IOException {
+        byte[] buffer = new byte[8192];
+        long totalSize = 0;
+        int entries = 0;
+        Set<String> names = new HashSet<>();
+
+        try (InputStream input = archive.read(); ZipInputStream zip = new ZipInputStream(input)) {
+            ZipEntry entry;
+            while ((entry = zip.getNextEntry()) != null) {
+                String path = checkedPath(entry.getName());
+                if (!names.add(path.toLowerCase(Locale.ROOT))) throw new IOException("Duplicate ZIP entry: " + path);
+                if (++entries > maxEntries) throw new IOException("Too many files in sync package.");
+                Fi target = destination.child(path);
+                if (entry.isDirectory()) {
+                    target.mkdirs();
+                } else {
+                    target.parent().mkdirs();
+                    try (OutputStream output = target.write(false, 8192)) {
+                        int read;
+                        while ((read = zip.read(buffer)) != -1) {
+                            totalSize += read;
+                            if (totalSize > maxExtractedSize) throw new IOException("Sync package is too large.");
+                            output.write(buffer, 0, read);
+                        }
+                    }
+                }
+                zip.closeEntry();
+            }
+        }
+    }
+
+    private String checkedPath(String rawPath) throws IOException {
+        String path = rawPath.replace('\\', '/');
+        if (path.startsWith("/") || path.contains("../") || path.equals("..") || path.contains(":")) {
+            throw new IOException("Unsafe ZIP path: " + rawPath);
+        }
+        String withoutTrailingSlash = path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
+        for (String segment : withoutTrailingSlash.split("/")) {
+            if (segment.isEmpty() || segment.equals(".") || segment.equals("..")) {
+                throw new IOException("Unsafe ZIP path: " + rawPath);
+            }
+        }
+        boolean allowed = path.equals("settings.bin")
+                || path.equals("saves/") || path.startsWith("saves/")
+                || path.equals("maps/") || path.startsWith("maps/")
+                || path.equals("schematics/") || path.startsWith("schematics/")
+                || path.equals("assetCache/") || path.startsWith("assetCache/");
+        if (!allowed) throw new IOException("Unexpected ZIP entry: " + rawPath);
+        return path;
+    }
+
+    void copyTree(Fi source, Fi destination) throws IOException {
+        if (!source.exists()) return;
+        if (source.isDirectory()) {
+            destination.mkdirs();
+            for (Fi child : source.list()) copyTree(child, destination.child(child.name()));
+        } else {
+            destination.parent().mkdirs();
+            try (FileInputStream input = new FileInputStream(source.file()); FileOutputStream output = new FileOutputStream(destination.file())) {
+                Streams.copy(input, output);
+                output.getFD().sync();
+            }
+        }
+    }
+
+    private void addTree(Seq<Fi> files, Fi root) {
+        if (!root.exists()) root.mkdirs();
+        files.add(root);
+        for (Fi child : root.list()) {
+            if (child.isDirectory()) addTree(files, child);
+            else files.add(child);
+        }
     }
 }
