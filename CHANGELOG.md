@@ -4,6 +4,18 @@ All notable changes to this independent fork are documented here. The format fol
 
 ## [Unreleased]
 
+### 0.3.0-beta.5
+
+- On first setup, browsing to the mod JAR no longer makes an empty campaign appear in the comparison.
+- Choosing a backup folder that overlaps the shared folder or is synced by Syncthing now explains where to put local backups.
+- Saving and quitting a campaign sector confirms the local save after checking the newly written sector file. A failed write keeps Mindustry's error visible.
+- Save & Quit reports whether the sector was published and lets you retry a failed publication. The pending-delivery notice can be disabled in Sync options.
+- With delivery verification configured on both devices, the sender can see when the receiver has opened Mindustry and verified that exact save. A brief notification is optional.
+- Entering the campaign or resuming Android checks for pending progress. Players can save an active sector before returning to the menu. Compatible imports still take effect on a cold start.
+- Campaign comparison names the PC and Android copies. Restoring an exported alternative keeps both backups available.
+- If the backup folder prevents a campaign choice from being saved, MinSync identifies the backup problem and leaves both campaigns available for another attempt.
+- In the menu, comparison opens automatically when both campaigns have changed. Sync options let you show a notice first or start the comparison with all differing saves and unlocks expanded.
+
 ### 0.3.0-beta.4
 
 - Two devices can start offline in the same new shared folder and later compare their campaigns. Each writes a separate folder marker. Existing shared markers are still recognized.

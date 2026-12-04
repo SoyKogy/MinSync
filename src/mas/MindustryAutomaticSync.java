@@ -6,9 +6,13 @@ import arc.util.Log;
 import mindustry.Vars;
 import mindustry.core.Version;
 import mindustry.game.EventType;
+import mindustry.game.Saves.SaveSlot;
+import mindustry.io.SaveMeta;
 import mindustry.mod.Mod;
 import mindustry.ui.dialogs.SettingsMenuDialog;
 import mindustry.ui.dialogs.BaseDialog;
+
+import java.io.IOException;
 
 import static mindustry.Vars.ui;
 
@@ -16,6 +20,14 @@ public class MindustryAutomaticSync extends Mod {
     private SyncCoordinator coordinator;
     private boolean exportPending;
     private boolean exportRunning;
+    private SaveSlot exitSlot;
+    private SaveMeta beforeExit;
+    private boolean exitHandled;
+    private LocalSectorSave pendingPublication;
+    private String deliveryKey = "mas-delivery-pending";
+    private boolean checkingDelivery;
+    private int deliveryRevision;
+    private BaseDialog reviewDialog;
 
     // Message shown when game has finalized starting
     private String messageKey;
@@ -49,46 +61,246 @@ public class MindustryAutomaticSync extends Mod {
             if ("mas-await-peer".equals(failureKey(e))) setStatus("mas-await-peer");
             else messageKey = recordFailure("import", e);
         }
+        if (coordinator != null && coordinator.hasReceivedCampaign()) Core.settings.put("mas-first-received", true);
 
         Events.on(EventType.SaveWriteEvent.class, e -> {
-            try {
-                if (coordinator != null) coordinator.markLocalDirty();
-                queueExport();
-            } catch (Throwable failure) {
-                String key = recordFailure("save", failure);
-                if (ui != null) ui.showInfo(Core.bundle.get(key));
+            SaveSlot slot = Vars.control == null ? null : Vars.control.saves.getCurrent();
+            if (slot != null && Vars.state.isCampaign() && Vars.state.getSector().save == slot
+                    && LocalSectorSave.fromExitDialog()) {
+                exitSlot = slot;
+                beforeExit = slot.meta;
+                return;
             }
+            exitHandled = false;
+            pendingPublication = null;
+            onSave();
         });
-        Events.on(EventType.DisposeEvent.class, e -> exportNow());
+        Events.on(EventType.ResetEvent.class, e -> {
+            if (Vars.state.isCampaign() && LocalSectorSave.fromExitDialog()) {
+                // Reset runs after the synchronous write, even when opening the file failed.
+                exitHandled = true;
+                exportPending = false;
+                pendingPublication = null;
+                if ("mas-status-exported".equals(Core.settings.getString("mas-status-key", "")))
+                    setStatus("mas-local-save-unconfirmed");
+                if (exitSlot != null) finishExitSave(exitSlot, beforeExit);
+            }
+            exitSlot = null;
+            beforeExit = null;
+        });
+        Events.on(EventType.DisposeEvent.class, e -> {
+            if (!exitHandled && exitSlot == null) exportNow();
+        });
         Events.on(EventType.ClientLoadEvent.class, e -> {
+            if (Vars.android) Core.app.addListener(new ResumeCampaign(coordinator, this::reviewNotice));
+            Vars.ui.planet.shown(() -> Core.app.post(() -> {
+                if (Vars.state.isMenu() && Vars.ui.planet.isShown()
+                        && Vars.ui.planet.mode == mindustry.ui.dialogs.PlanetDialog.Mode.look
+                        && Core.settings.getBool("mas-enable-import") && !Core.settings.getString("mas-sync-location", "").isEmpty())
+                    new CampaignEntry(coordinator, this::openReview).check();
+            }));
+            arc.util.Timer.schedule(this::refreshDelivery, 0f, 15f);
             if (messageKey != null) {
-                String text = Core.bundle.get(messageKey);
+                String text = "mas-successful-import".equals(messageKey)
+                        ? Core.bundle.format(messageKey, Vars.android ? "PC" : "Android") : Core.bundle.get(messageKey);
                 if (messageDetail != null) text += "\n" + messageDetail;
-                Vars.ui.showInfo(text);
+                if ("mas-review-needed".equals(messageKey)) reviewNotice();
+                else Vars.ui.showInfo(text);
             }
         });
+    }
+
+    private void finishExitSave(SaveSlot slot, SaveMeta before) {
+        // A thrown write keeps the old metadata and Mindustry displays its own error.
+        if (slot.meta == before) return;
+        if (!LocalSectorSave.confirmed(slot.file, before, slot.meta)) {
+            ui.showInfo(Core.bundle.get("mas-local-save-unconfirmed"));
+            return;
+        }
+        String result;
+        try {
+            if (coordinator == null) coordinator = new SyncCoordinator();
+            if (Core.settings.getBool("mas-enable-export")) {
+                if ("mas-local-save-unconfirmed".equals(Core.settings.getString("mas-status-key", "")))
+                    setStatus("mas-local-save-confirmed");
+                pendingPublication = new LocalSectorSave(slot.file);
+                coordinator.markLocalDirty();
+                result = exportNow();
+            } else {
+                if (!"mas-review-needed".equals(Core.settings.getString("mas-status-key", "")))
+                    setStatus("mas-save-export-disabled");
+                coordinator.markLocalDirty();
+                result = "mas-save-export-disabled";
+            }
+        } catch (Throwable failure) {
+            result = recordFailure("export", failure);
+        }
+        String outcome = result;
+        DeliveryPublication publication = coordinator == null ? null : coordinator.exitPublication;
+        Core.app.post(() -> { if (Vars.state.isMenu()) showExitResult(outcome, publication); });
+    }
+
+    private void onSave() {
+        try {
+            if (coordinator != null) coordinator.markLocalDirty();
+            queueExport();
+        } catch (Throwable failure) {
+            recordFailure("save", failure);
+        }
     }
 
     private void queueExport() {
         if (exportPending) return;
         exportPending = true;
         Core.app.post(() -> {
+            if (!exportPending) return;
             exportPending = false;
             exportNow();
         });
     }
 
-    private void exportNow() {
-        if (coordinator == null || exportRunning) return;
+    private String exportNow() {
+        if (coordinator == null || exportRunning) return "mas-invalid-export";
         exportRunning = true;
+        deliveryChanged();
         try {
-            if (coordinator.exportIfEnabled() != null) setStatus("mas-status-exported");
+            boolean published = coordinator.exportIfEnabled(pendingPublication) != null;
+            if (published) setStatus("mas-status-exported");
+            pendingPublication = null;
+            if (!Core.settings.getBool("mas-enable-export")) return "mas-save-export-disabled";
+            return published ? "mas-exit-published" : "mas-exit-held";
         } catch (Throwable e) {
-            String key = recordFailure("export", e);
-            if (ui != null) ui.showInfo(Core.bundle.get(key));
+            return recordFailure("export", e);
         } finally {
             exportRunning = false;
         }
+    }
+
+    private void showExitResult(String result) {
+        showExitResult(result, coordinator == null ? null : coordinator.exitPublication);
+    }
+
+    private void showExitResult(String result, DeliveryPublication publication) {
+        if ("mas-exit-published".equals(result) && !Core.settings.getBool("mas-show-pending-exit", true)) {
+            refreshDelivery();
+            return;
+        }
+        BaseDialog dialog = new BaseDialog("MinSync");
+        boolean failed = !result.equals("mas-exit-published") && !result.equals("mas-exit-held")
+                && !result.equals("mas-save-export-disabled");
+        String message = "mas-error-permission".equals(result) ? Core.bundle.get("mas-exit-permission")
+                : (failed ? Core.bundle.get("mas-exit-publish-failed") + "\n\n" : "") + Core.bundle.get(result);
+        dialog.cont.pane(body -> {
+            body.defaults().width(Math.min(420f, Core.graphics.getWidth() / arc.scene.ui.layout.Scl.scl() * 0.8f)).pad(5f);
+            arc.scene.ui.Label label = body.add(message).wrap().left().get();
+            body.row();
+            if ("mas-review-needed".equals(result))
+                body.button("@mas-review", () -> { dialog.hide(); openReview(); }).minHeight(48f).row();
+            if ("mas-exit-published".equals(result) && publication != null) {
+                checkExitIndex(dialog, label, message, publication);
+                boolean[] confirmed = {false};
+                label.update(() -> {
+                    boolean received = coordinator.exitPublication == publication && "mas-delivery-received".equals(deliveryKey);
+                    if (received != confirmed[0]) {
+                        label.setText(received ? deliveryText() : message);
+                        confirmed[0] = received;
+                    }
+                });
+                body.button("@mas-delivery-check", this::refreshDelivery).disabled(b -> checkingDelivery).minHeight(48f).row();
+                refreshDelivery();
+            }
+            if (failed && pendingPublication != null) {
+                boolean choose = "mas-error-permission".equals(result) || "mas-error-configuration".equals(result) || "mas-original-folder".equals(result);
+                body.button(choose ? "@mas-exit-reconnect" : "@mas-retry-publish", () -> {
+                    if (choose) {
+                        FileManager.showDirectoryChooser(Core.bundle.get("mas-choose-sync-folder"), location -> {
+                            dialog.hide();
+                            try {
+                                coordinator.connect(location);
+                                showExitResult(exportNow());
+                            } catch (Throwable error) {
+                                showExitResult(recordFailure("connect", error));
+                            }
+                        });
+                    } else {
+                        dialog.hide();
+                        showExitResult(exportNow());
+                    }
+                }).minHeight(48f).row();
+            }
+        }).grow();
+        dialog.buttons.button("@close", dialog::hide).minWidth(130f).minHeight(48f);
+        dialog.addCloseListener();
+        dialog.show();
+        if ("mas-review-needed".equals(result) && autoReview()) openReview(true);
+    }
+
+    private void checkExitIndex(BaseDialog dialog, arc.scene.ui.Label label, String message, DeliveryPublication publication) {
+        DeliveryConnection selected;
+        try { selected = DeliveryConnection.load(); }
+        catch (RuntimeException unavailable) { return; }
+        if (selected.folder.isEmpty() || selected.receiver.isEmpty()) return;
+        arc.util.Threads.daemon(() -> {
+            try {
+                if (!publication.advertised(selected) || !coordinator.stillPublished(publication)) return;
+                Core.app.post(() -> {
+                    if (!dialog.isShown() || coordinator.exitPublication != publication) return;
+                    try {
+                        DeliveryConnection current = DeliveryConnection.load();
+                        if (current.sameSelection(selected) && !"mas-delivery-received".equals(deliveryKey)) {
+                            label.setText(message + "\n\n" + Core.bundle.get("mas-delivery-advertised"));
+                        }
+                    } catch (RuntimeException unavailable) { /* Keep delivery unconfirmed. */ }
+                });
+            } catch (IOException | RuntimeException unavailable) { /* A missing or stale index is expected. */ }
+        });
+    }
+
+    private void deliveryChanged() {
+        deliveryRevision++;
+        deliveryKey = "mas-delivery-pending";
+    }
+
+    private String deliveryText() {
+        if (coordinator != null && !coordinator.hasPublishedCampaign()) return Core.bundle.get("mas-delivery-no-publication");
+        return Core.bundle.format(deliveryKey, Vars.android ? "PC" : "Android");
+    }
+
+    private void refreshDelivery() {
+        if (checkingDelivery || coordinator == null || (!Vars.state.isMenu() && !Core.settings.getBool("mas-notify-received", false))
+                || Core.settings.getString("mas-sync-location", "").isEmpty()) return;
+        checkingDelivery = true;
+        int revision = deliveryRevision;
+        arc.util.Threads.daemon(() -> {
+            SyncCoordinator.Confirmation receipt = null;
+            DeliveryConnection selected = null;
+            try {
+                selected = DeliveryConnection.load();
+                if (!selected.folder.isEmpty() && !selected.receiver.isEmpty()) {
+                    String self = selected.selectedLocalDevice();
+                    if (selected.sameSelection(DeliveryConnection.load())) receipt = coordinator.checkDelivery(selected, self);
+                }
+            } catch (IOException | RuntimeException unavailable) { /* Recheck from the menu. */ }
+            SyncCoordinator.Confirmation result = receipt;
+            DeliveryConnection checked = selected;
+            Core.app.post(() -> {
+                checkingDelivery = false;
+                if (revision != deliveryRevision) { refreshDelivery(); return; }
+                deliveryKey = "mas-delivery-pending";
+                if (result == null) return;
+                try {
+                    if (!checked.sameSelection(DeliveryConnection.load())) return;
+                } catch (RuntimeException unavailable) { return; }
+                deliveryKey = "mas-delivery-received";
+                String key = "mas-delivery-seen-" + result.devicePair;
+                if (result.publication.generationId.equals(Core.settings.getString(key, ""))) return;
+                Core.settings.put(key, result.publication.generationId);
+                Core.settings.forceSave();
+                if (Core.settings.getBool("mas-notify-received", false))
+                    ui.showInfoFade(Core.bundle.format("mas-received-toast", Vars.android ? "PC" : "Android",
+                            Long.toString(result.publication.producerSequence)), 4f);
+            });
+        });
     }
 
     private static String rootMessage(Throwable error) {
@@ -133,7 +345,10 @@ public class MindustryAutomaticSync extends Mod {
                 || value.contains("space left") || value.contains("enospc")) return "mas-error-space";
         if (value.contains("backup in use")) return "mas-backup-busy";
         if (value.contains("multiple sync folders")) return "mas-multiple-folders";
-        if (value.contains("original folder identity") || value.contains("different sync folder")) return "mas-original-folder";
+        if (value.contains("folder identity") || value.contains("restore the original folder") || value.contains("sync root marker missing"))
+            return "mas-original-folder";
+        if (value.contains("sync and backup folders must not overlap") || value.contains("backup folder is shared by syncthing"))
+            return "mas-backup-outside-sync";
         if (value.contains("backup") && !value.contains("checksum")) return "mas-error-backup";
         if (value.contains("conflict")) return "mas-error-conflict";
         if (value.contains("version") || value.contains("protocol") || value.contains("incompatible")) return "mas-error-incompatible";
@@ -161,7 +376,8 @@ public class MindustryAutomaticSync extends Mod {
             }
         } catch (Throwable error) {
             String key = recordFailure("retry", error);
-            ui.showInfo(Core.bundle.get(key));
+            if ("mas-review-needed".equals(key)) reviewNotice();
+            else ui.showInfo(Core.bundle.get(key));
         }
     }
 
@@ -189,6 +405,10 @@ public class MindustryAutomaticSync extends Mod {
             panel.margin(12f);
             panel.defaults().growX().left();
             panel.add("MinSync").color(mindustry.graphics.Pal.accent).row();
+            if (linked) {
+                panel.add("@mas-folder-linked").wrap().row();
+                panel.add(Core.settings.getBool("mas-first-received", false) ? "@mas-first-received" : "@mas-first-waiting").wrap().row();
+            }
             panel.add(showStatus ? "@mas-status-title" : "@mas-setup").padTop(6f).row();
             panel.add(showStatus ? Core.bundle.get(statusKey, Core.bundle.get("mas-status-idle")) : Core.bundle.get("mas-setup-help"))
                     .wrap().color(arc.graphics.Color.lightGray).padTop(6f).row();
@@ -206,20 +426,30 @@ public class MindustryAutomaticSync extends Mod {
                     try {
                         coordinator.reconsider();
                         setStatus("mas-review-needed");
-                        openReview(table);
+                        openReview();
                     } catch (Throwable error) { ui.showInfo(Core.bundle.get(recordFailure("review", error))); }
                     buildSettings(table);
                 });
             }).minHeight(48f).row();
         } else if ("mas-review-needed".equals(statusKey) || "mas-review-expired".equals(statusKey)) {
-            table.button("@mas-review", () -> openReview(table)).minHeight(48f).row();
+            table.button("@mas-review", this::openReview).minHeight(48f).row();
         }
+        if (pendingPublication != null) {
+            table.button("@mas-retry-publish", () -> { showExitResult(exportNow()); buildSettings(table); }).minHeight(48f).row();
+        }
+        table.label(this::deliveryText).wrap().left().row();
+        table.button("@mas-delivery-check", this::refreshDelivery).disabled(b -> checkingDelivery || !Vars.state.isMenu()).minHeight(48f).row();
         table.button("@mas-retry", () -> {
             retryImport();
             buildSettings(table);
         }).minHeight(48f).row();
         table.button("@mas-backups", mindustry.gen.Icon.download, this::showBackups).minHeight(48f).row();
         table.button("@mas-options", mindustry.gen.Icon.settings, () -> options(table)).minHeight(48f).row();
+        table.button("@mas-delivery", () -> {
+            DeliverySettings settings = new DeliverySettings();
+            settings.hidden(() -> { deliveryChanged(); refreshDelivery(); });
+            settings.show();
+        }).minHeight(48f).row();
     }
 
     private void chooseShared(SettingsMenuDialog.SettingsTable table) {
@@ -230,7 +460,9 @@ public class MindustryAutomaticSync extends Mod {
                 if (!Core.settings.getBool("mas-enable-import")) setStatus("mas-status-import-disabled");
                 else setStatus(coordinator.validatePendingImport() ? "mas-status-ready-restart" : "mas-linked");
             } catch (Throwable error) {
-                ui.showInfo(Core.bundle.get(recordFailure("connect", error)));
+                String key = recordFailure("connect", error);
+                if ("mas-review-needed".equals(key)) reviewNotice();
+                else ui.showInfo(Core.bundle.get(key));
             }
             buildSettings(table);
         });
@@ -248,6 +480,10 @@ public class MindustryAutomaticSync extends Mod {
                     buildSettings(table);
                 }).row();
             }
+            preference(body, "mas-show-pending-exit", true);
+            preference(body, "mas-notify-received", false);
+            preference(body, "mas-auto-review", true);
+            preference(body, "mas-review-expanded", false);
             body.button("@mas-choose-sync-folder", () -> { dialog.hide(); chooseShared(table); }).row();
             body.button("@mas-choose-backup-location", () -> FileManager.showDirectoryChooser(
                     Core.bundle.get("mas-choose-backup-folder"), location -> {
@@ -271,6 +507,17 @@ public class MindustryAutomaticSync extends Mod {
         dialog.show();
     }
 
+    private void preference(arc.scene.ui.layout.Table body, String key, boolean fallback) {
+        wrappedCheck(body, key, Core.settings.getBool(key, fallback), enabled -> Core.settings.put(key, enabled));
+    }
+
+    private void wrappedCheck(arc.scene.ui.layout.Table body, String key, boolean checked, arc.func.Boolc changed) {
+        arc.scene.ui.CheckBox check = body.check(Core.bundle.get(key), checked, changed).get();
+        check.getLabelCell().growX();
+        check.getLabel().setWrap(true);
+        body.row();
+    }
+
     private void showBackups() {
         try {
             SyncStore store = SyncCoordinator.configuredBackups(SyncStores::open);
@@ -285,20 +532,30 @@ public class MindustryAutomaticSync extends Mod {
                 arc.struct.Seq<String> names = store.list(group).sort().reverse();
                 for (String name : names) {
                     String label;
+                    String exportName;
                     if (group.equals("AutoSync") && SyncCoordinator.completedBackup(name, names)) {
                         long time = Long.parseLong(name.substring(11, 24));
                         label = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT, Core.bundle.getLocale()).format(new java.util.Date(time));
+                        exportName = name.substring(0, 24);
                     } else if (group.equals("Conflicts") && name.matches("[0-9]{19}-[0-9a-f-]{36}-(pc|android)\\.zip")) {
-                        if (!names.contains(name.substring(0, 57) + "record.json")) continue;
-                        label = "#" + Long.parseLong(name.substring(0, 19)) + " · " + (name.endsWith("pc.zip") ? "PC" : "Android");
+                        String recordName = name.substring(0, 57) + "record.json";
+                        if (!names.contains(recordName)) continue;
+                        String role = name.endsWith("pc.zip") ? "pc" : "android";
+                        long sequence = Long.parseLong(name.substring(0, 19));
+                        label = "#" + sequence + " · " + (role.equals("pc") ? "PC" : "Android");
+                        try {
+                            String decision = SyncManifest.fromJson(store.readString(group + "/" + recordName)).decision;
+                            if (decision != null && decision.matches("(offer|accept)-(pc|android)"))
+                                label += " · " + Core.bundle.get(decision.endsWith("-" + role) ? "mas-backup-chosen" : "mas-backup-alternative");
+                        } catch (IOException | IllegalArgumentException unreadable) { /* The archive can still be recovered. */ }
+                        exportName = "campaign-" + sequence + "-" + role + "-" + name.substring(20, 28);
                     } else continue;
                     if (!heading) {
-                        body.add(group.equals("AutoSync") ? "@mas-before-import" : "@mas-compared")
+                        body.add(group.equals("AutoSync") ? Core.bundle.format("mas-before-import-device", Vars.android ? "Android" : "PC") : Core.bundle.get("mas-compared"))
                                 .color(mindustry.graphics.Pal.accent).left().row();
                         heading = true;
                     }
                     any = true;
-                    String exportName = group.equals("AutoSync") ? name.substring(0, 24) : "campaign-" + label.replace(" · ", "-").substring(1);
                     body.button(label, mindustry.gen.Icon.download, () -> mindustry.ui.FileChooser.export("MinSync-" + exportName, "zip", file -> {
                         arc.files.Fi copy = Core.settings.getDataDirectory().child("mas-work/backup-copy.zip");
                         arc.files.Fi recovery = copy.sibling("recovery.zip");
@@ -315,40 +572,67 @@ public class MindustryAutomaticSync extends Mod {
                     })).minHeight(48f).row();
                 }
             }
-            if (!any) body.add("@mas-no-backups").wrap().left().row();
+            if (any) body.add("@mas-restore-help").wrap().left().row();
+            else body.add("@mas-no-backups").wrap().left().row();
             dialog.cont.pane(body).grow();
             dialog.addCloseButton();
             dialog.show();
         } catch (Throwable error) { ui.showInfo(Core.bundle.get(recordFailure("backups", error))); }
     }
 
-    private void openReview(SettingsMenuDialog.SettingsTable table) {
+    static boolean autoReview() {
+        return Vars.state.isMenu() && Core.settings.getBool("mas-auto-review", true);
+    }
+
+    private void reviewNotice() {
+        if (autoReview()) { openReview(); return; }
+        BaseDialog notice = new BaseDialog("MinSync");
+        notice.cont.defaults().width(Math.min(420f, Core.graphics.getWidth() / arc.scene.ui.layout.Scl.scl() * 0.8f)).pad(5f);
+        notice.cont.add("@mas-review-needed").wrap().left().row();
+        notice.cont.button("@mas-review", () -> { notice.hide(); openReview(); }).minHeight(48f).row();
+        notice.cont.button("@mas-review-later", notice::hide).minHeight(48f);
+        notice.addCloseListener();
+        notice.show();
+    }
+
+    private void openReview() {
+        openReview(false);
+    }
+
+    private void openReview(boolean afterSave) {
+        if (reviewDialog != null && reviewDialog.isShown()) return;
         try {
             if (!Vars.state.isMenu()) {
                 ui.showInfo(Core.bundle.get("mas-review-menu"));
                 return;
             }
             SyncCoordinator.Review review = coordinator.review();
-            BaseDialog dialog = new BaseDialog("@mas-review");
+            BaseDialog dialog = new BaseDialog("@mas-review") {
+                @Override public float getPrefHeight() {
+                    return Math.min(super.getPrefHeight(), Core.scene.getHeight());
+                }
+            };
             dialog.setFillParent(false);
-            String device = Vars.android ? "Android" : "PC";
-            String peer = Vars.android ? "PC" : "Android";
+            String device = Vars.android ? "android" : "pc";
+            String peer = Vars.android ? "pc" : "android";
             dialog.cont.pane(body -> {
                 body.defaults().width(Math.min(500f, Core.graphics.getWidth() / arc.scene.ui.layout.Scl.scl() * 0.85f)).pad(5f);
+                if (afterSave) body.add("@mas-exit-publish-failed").wrap().left().row();
                 body.add("@mas-review-summary").wrap().left().row();
-                body.add(Core.bundle.format("mas-review-local", device)).color(mindustry.graphics.Pal.accent).left().row();
+                body.add("@mas-campaign-" + device).color(mindustry.graphics.Pal.accent).left().row();
                 addDifferences(body, review.local, review.remote);
-                body.add(Core.bundle.format("mas-review-remote", peer)).color(mindustry.graphics.Pal.accent).left().row();
+                body.add("@mas-campaign-" + peer).color(mindustry.graphics.Pal.accent).left().row();
                 addDifferences(body, review.remote, review.local);
-                body.button("@mas-keep-local", () -> confirmReview(table, dialog, review, Vars.android ? "android" : "pc")).row();
-                body.button("@mas-use-remote", () -> confirmReview(table, dialog, review, Vars.android ? "pc" : "android")).row();
+                body.button("@mas-keep-" + device, () -> confirmReview(dialog, review, device)).row();
+                body.button("@mas-keep-" + peer, () -> confirmReview(dialog, review, peer)).row();
             });
-            dialog.buttons.button("@cancel", dialog::hide).size(180f, 50f);
+            dialog.buttons.button("@mas-review-later", dialog::hide).minWidth(180f).minHeight(50f);
             dialog.addCloseListener();
+            reviewDialog = dialog;
+            dialog.hidden(() -> { if (reviewDialog == dialog) reviewDialog = null; });
             dialog.show();
         } catch (Throwable error) {
             ui.showInfo(Core.bundle.get(recordFailure("review", error)));
-            buildSettings(table);
         }
     }
 
@@ -365,11 +649,12 @@ public class MindustryAutomaticSync extends Mod {
             summary.setText(Core.bundle.format("mas-review-files", campaign.saves, campaign.unlocks,
                     campaign.changedSaves(saves, limit), names));
         };
-        show.get(false);
-        if (saves.size > 5 || unlocks.size > 5) body.check(Core.bundle.get("mas-review-all"), false, show).row();
+        boolean expanded = Core.settings.getBool("mas-review-expanded", false);
+        show.get(expanded);
+        if (saves.size > 5 || unlocks.size > 5) wrappedCheck(body, "mas-review-all", expanded, show);
     }
 
-    private void confirmReview(SettingsMenuDialog.SettingsTable table, BaseDialog dialog, SyncCoordinator.Review review, String choice) {
+    private void confirmReview(BaseDialog dialog, SyncCoordinator.Review review, String choice) {
         ui.showConfirm(Core.bundle.get("mas-review"), Core.bundle.get("mas-confirm-" + choice), () -> {
             dialog.hide();
             try {
@@ -379,7 +664,6 @@ public class MindustryAutomaticSync extends Mod {
             } catch (Throwable error) {
                 ui.showInfo(Core.bundle.get(recordFailure("decision", error)));
             }
-            buildSettings(table);
         });
     }
 }

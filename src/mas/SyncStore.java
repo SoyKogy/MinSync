@@ -40,7 +40,7 @@ interface SyncStore {
     }
 
     default void writeString(String path, String value) throws IOException {
-        try (OutputStream output = write(path, "application/json")) {
+        try (OutputStream output = write(path, path.endsWith(".txt") ? "text/plain" : "application/json")) {
             output.write(value.getBytes(StandardCharsets.UTF_8));
         }
     }

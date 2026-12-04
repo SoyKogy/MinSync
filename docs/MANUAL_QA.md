@@ -2,6 +2,22 @@
 
 This checklist is intentionally precise because automated tests cannot prove Mindustry's live in-memory sector behavior, Android lifecycle behavior, Syncthing delivery, or platform UI. Use disposable test progress or verified independent exports. Record the JAR SHA-256, Mindustry version, OS/Android version, and result for every run.
 
+## Beta.5 physical acceptance · 2026-12-04
+
+Windows and a Galaxy A55 running Android 16 used Mindustry 160.8 and the same 244610-byte universal JAR. Two clean builds produced SHA-256 `3b618c46835ad3676c48296eaa78b600bff193518b65b56447b0cc8c2aec5093`. The 44 automated tests passed on each of 159.7, 160.4 and 160.8.
+
+- Save & Quit transferred the final sector from Windows to the closed phone. The phone verified that generation on cold start. A last change made in the Android sector just before Save & Quit reopened on Windows. Both peers exchanged receipts for the exact saves. The active sector and a sector on a mod-added planet reopened after two cold starts.
+- Withholding the latest ZIP on either receiver kept the campaign intact and the delivery unconfirmed. Restoring the ZIP allowed verification. Resuming a live Android sector warned about the partial transfer; after it finished, the same process kept playing its local sector until a cold restart.
+- With the test peers disconnected, the player postponed the comparison, cancelled confirmation and chose Android and PC in independent runs. Both original branches had verified backups. Progress made offline after choosing the PC branch survived reconnection. Android's native Import Data restored the losing PC branch and reopened its mod-added planet.
+- Revoking the test folder grant produced a permission error. A blocked conflict-backup destination left both campaigns intact and explained the backup failure. Restoring the directory allowed the same choice to succeed.
+- Both original profiles matched their independent pre-test inventories by relative filename and SHA-256 after handback. Android's original persisted folder grants and private backups were verified.
+
+## Earlier beta.5 candidate · 2026-12-03
+
+Two clean builds produced the same 244427-byte universal JAR with SHA-256 `dc1bce01421a7b3852843e66ef4b4b5668d83170be27af1abd1e04acd028c64b`. All 43 tests passed with Mindustry 159.7, 160.4 and 160.8. On Windows 159.7, Save & Quit published the final sector. Separate Syncthing services on Windows and an Android 14 emulator transferred it while Mindustry was closed on Android. On cold start, the Android client imported and reopened the sector with the expected change. The sector matched the Windows save and published ZIP byte for byte.
+
+Isolated peers also exercised both partial arrival orders, offline choices, reconnection and confirmations for successive saves. Final physical results for the corrected build are recorded above.
+
 ## Physical campaign handoff · 2026-12-01
 
 Windows and a Samsung Galaxy A55 running Android 16 used official Mindustry 160.5 and the same MinSync 0.3.0-beta.4 JAR (178903 bytes, SHA-256 `b03296554b3c11187b7c18dc458ba6a3b8206398d8ad17e60093f018160b8bcc`). Two isolated Syncthing nodes exchanged the campaign over USB. The target build remains 159.7. [Beta.4 Actions builds on `main`](https://github.com/SoyKogy/MinSync/actions/workflows/commitTest.yml?query=branch%3Amain+event%3Apush)

@@ -42,6 +42,27 @@ final class AndroidTreeSyncStore implements SyncStore {
         return ((AndroidApplication) Core.app).getFilesDir();
     }
 
+    static java.io.File noBackupDirectory() {
+        return ((AndroidApplication) Core.app).getNoBackupFilesDir();
+    }
+
+    static void enterApiKey(String title, arc.func.Cons<String> accepted) {
+        AndroidApplication activity = (AndroidApplication)Core.app;
+        activity.runOnUiThread(() -> {
+            android.widget.EditText input = new android.widget.EditText(activity);
+            input.setSingleLine(true);
+            input.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            input.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+            new android.app.AlertDialog.Builder(activity).setTitle(title).setView(input)
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton(android.R.string.ok, (dialog, which) -> {
+                        String value = input.getText().toString();
+                        input.getText().clear();
+                        Core.app.post(() -> accepted.get(value));
+                    }).show();
+        });
+    }
+
     static String identity(String rawUri) throws IOException {
         try {
             Uri uri = Uri.parse(rawUri);

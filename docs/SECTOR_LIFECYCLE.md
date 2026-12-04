@@ -39,7 +39,7 @@ A delay cannot make those objects fresh. There is no clean public API that atomi
 | Scenario | Expected behavior |
 | --- | --- |
 | Cold start | Valid pending generation is backed up and applied before sectors and saves load. |
-| Android resume | No import; package remains pending until a full process restart. |
+| Android resume | Check for new files before returning control to the sector. The player can continue locally or save and return to the menu. Import waits for a full process restart. |
 | Hot install/update/reload | No import; show restart-required status. |
 | Syncthing finishes while game is open | No live import or watcher-triggered replacement; next cold start consumes it. |
 | Active sector | Safe only through the cold-start rule; otherwise deferred. |

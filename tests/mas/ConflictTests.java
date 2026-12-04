@@ -68,12 +68,16 @@ class ConflictTests {
         assertEquals("MinSync", Core.settings.getString("mas-sync-child"));
         Core.settings.put("lastBuild", 159);
         Core.settings.put("lastBuildString", "159.7");
+        Core.settings.put("lastDirectory", root.child("downloads").absolutePath());
         assertNull(device.exportIfEnabled());
         assertFalse(shared.child("MinSync").exists());
         Fi syncedBackup = root.child("second-share");
         syncedBackup.child(".stfolder").mkdirs();
         syncedBackup.child("local").mkdirs();
-        assertThrows(IOException.class, () -> device.chooseBackup(syncedBackup.child("local").absolutePath()));
+        assertEquals("mas-backup-outside-sync", MindustryAutomaticSync.failureKey(
+                assertThrows(IOException.class, () -> device.chooseBackup(syncedBackup.child("local").absolutePath()))));
+        assertEquals("mas-backup-outside-sync", MindustryAutomaticSync.failureKey(
+                assertThrows(IOException.class, () -> device.chooseBackup(shared.absolutePath()))));
         device.backupStore().writeString("AutoSync/example", "local only");
         assertTrue(data.child("minsync-backups/AutoSync/example").exists());
         save("new campaign");
@@ -89,6 +93,24 @@ class ConflictTests {
         assertEquals(shared.absolutePath(), Core.settings.getString("mas-sync-location"));
         device.connect(shared.child("MinSync").absolutePath());
         assertEquals("", Core.settings.getString("mas-sync-child"));
+    }
+
+    @Test void importsFirstCampaignAfterUsingTheFilePicker() throws Exception {
+        Core.settings = new Settings();
+        Core.settings.setDataDirectory(root.child("fresh/data"));
+        Core.settings.load();
+        Core.settings.put("lastDirectory", root.child("downloads").absolutePath());
+        Fi shared = root.child("fresh/shared");
+        new ExportManager().copyTree(root.child("pc/shared/pc"), shared.child("pc"));
+        root.child("pc/shared/mas-root-id.txt").copyTo(shared.child("mas-root-id.txt"));
+        SyncCoordinator device = new SyncCoordinator("android", opener);
+        device.connect(shared.absolutePath());
+        Core.settings.put("router-unlocked", true);
+        assertThrows(SyncCoordinator.Divergence.class, device::importIfNeeded);
+        Core.settings.remove("router-unlocked");
+        assertTrue(device.importIfNeeded());
+        assertEquals("pc", campaign().readString());
+        assertFalse(device.importIfNeeded());
     }
 
     @Test void relinksLegacyFolderThroughItsParentAndKeepsCustomBackups() throws Exception {
@@ -196,13 +218,14 @@ class ConflictTests {
         assertEquals("played after confirming", campaign().readString());
     }
 
-    @ParameterizedTest @ValueSource(strings={"Permission denied","No space left on device","Backup unavailable"})
-    void backupWriteFailureCannotStageDecision(String error) throws Exception {
+    @ParameterizedTest @CsvSource({"Permission denied,mas-error-permission", "No space left on device,mas-error-space",
+            "Backup unavailable,mas-error-backup", "Android document is not a folder: Conflicts,mas-error-backup"})
+    void backupWriteFailureCannotStageDecision(String error, String expectedKey) throws Exception {
         fail("backup", "write", "Conflicts/", error);
         SyncCoordinator device = open("pc");
         SyncCoordinator.Review shown = device.review();
         IOException failure = assertThrows(IOException.class, () -> device.confirm(shown, "android"));
-        assertEquals(MindustryAutomaticSync.failureKey(new IOException(error)), MindustryAutomaticSync.failureKey(failure));
+        assertEquals(expectedKey, MindustryAutomaticSync.failureKey(failure));
         assertTrue(SyncState.load().pendingDecision.isEmpty());
         assertEquals("pc", campaign().readString());
     }
@@ -248,11 +271,14 @@ class ConflictTests {
         SyncCoordinator android = open("android");
         android.confirm(android.review(), "pc");
         Core.settings.put("mas-enable-export", false);
+        assertTrue(android.campaignNeedsCheck());
         assertTrue(android.importIfNeeded());
         assertEquals("pc", campaign().readString());
+        assertFalse(android.campaignNeedsCheck());
         assertFalse(root.child("android/shared/android/slot-b.json").exists());
         Core.settings.put("mas-enable-export", true);
         assertTrue(android.importIfNeeded());
+        assertFalse(android.campaignNeedsCheck());
         Fi path = root.child("android/shared/android/slot-b.json");
         SyncManifest offer = SyncManifest.fromJson(path.readString());
         offer.payloadSize++;
@@ -272,6 +298,20 @@ class ConflictTests {
         assertTrue(SyncState.load().pendingDecision.isEmpty());
     }
 
+    @Test void relinkingAfterNativeRestoreReviewsTheRecoveredBranchInsteadOfPublishingAnOldChoice() throws Exception {
+        SyncCoordinator android = open("android");
+        android.confirm(android.review(), "pc");
+        Core.settings.put("mas-enable-export", false);
+        assertTrue(android.importIfNeeded());
+        save("restored Android");
+        Core.settings.remove("mas-sync-location");
+        android.connect(root.child("android/shared").absolutePath());
+        assertTrue(SyncState.load().pendingDecision.isEmpty());
+        assertThrows(SyncCoordinator.Divergence.class, android::validatePendingImport);
+        assertEquals("restored Android", campaign().readString());
+        assertFalse(root.child("android/shared/android/slot-b.json").exists());
+    }
+
     @Test void newerIncompleteSlotNeverOffersAnOlderCampaign() throws Exception {
         SyncCoordinator device = open("android");
         SyncCoordinator.Review shown = device.review();
@@ -284,6 +324,52 @@ class ConflictTests {
         assertThrows(IOException.class, device::review);
         assertThrows(IOException.class, () -> device.confirm(shown, "pc"));
         assertTrue(SyncState.load().pendingDecision.isEmpty());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"pc", "android"})
+    void senderRecoversOnlyItsSelectedReceiversColdReceipt(String sender) throws Exception {
+        String receiver = sender.equals("pc") ? "android" : "pc";
+        DeliveryConnection selected = new DeliveryConnection();
+        selected.folder = "campaign";
+        selected.receiver = receiver;
+        assertNull(open(sender).checkDelivery(selected, sender));
+        SyncCoordinator peer = open(receiver);
+        assertThrows(SyncCoordinator.Divergence.class, peer::validatePendingImport);
+        selected.receiver = sender;
+        peer.checkDelivery(selected, receiver);
+        assertFalse(java.util.Arrays.stream(root.child(receiver + "/shared/" + receiver).list())
+                .anyMatch(f -> f.name().startsWith("delivery-")));
+        assertThrows(SyncCoordinator.Divergence.class, peer::importIfNeeded);
+        Core.settings.put("mas-enable-export", false);
+        peer.checkDelivery(selected, receiver);
+        assertFalse(java.util.Arrays.stream(root.child(receiver + "/shared/" + receiver).list())
+                .anyMatch(f -> f.name().startsWith("delivery-")));
+        Core.settings.put("mas-enable-export", true);
+        peer.checkDelivery(selected, receiver);
+        deliver(receiver, sender);
+        selected.receiver = receiver;
+        SyncCoordinator reopened = open(sender);
+        assertEquals(SyncState.load().latestExportGeneration, reopened.checkDelivery(selected, sender).publication.generationId);
+        selected.receiver = "different-device";
+        assertNull(reopened.checkDelivery(selected, sender));
+        selected.receiver = receiver;
+        selected.folder = "different-folder";
+        assertNull(reopened.checkDelivery(selected, sender));
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"pc", "android"})
+    void coldStartRejectsPublicationReplacedDuringCopy(String receiver) throws Exception {
+        String sender = receiver.equals("pc") ? "android" : "pc";
+        Fi shared = root.child(receiver + "/shared/" + sender);
+        SyncManifest newer = SyncManifest.fromJson(shared.child("slot-a.json").readString());
+        newer.generationId = java.util.UUID.randomUUID().toString();
+        newer.producerSequence++;
+        intercept("shared", "read", sender + "/slot-a.zip", () -> shared.child("slot-a.json").writeString(newer.toJson(), false));
+        SyncCoordinator device = open(receiver);
+        String before = SyncState.load().appliedGeneration;
+        assertEquals("mas-error-incomplete", MindustryAutomaticSync.failureKey(assertThrows(IOException.class, device::importIfNeeded)));
+        assertEquals(before, SyncState.load().appliedGeneration);
+        assertEquals(receiver, campaign().readString());
     }
 
     @Test void missingLosingBackupBlocksColdCommit() throws Exception {
@@ -356,11 +442,17 @@ class ConflictTests {
     }
 
     void fail(String folder, String method, String path, String message) {
+        intercept(folder, method, path, () -> { throw new IOException(message); });
+    }
+
+    interface StoreAction { void run() throws IOException; }
+
+    void intercept(String folder, String method, String path, StoreAction action) {
         opener = location -> {
             SyncStore real = new DesktopSyncStore(location);
             if (!location.endsWith(folder)) return real;
             return (SyncStore)Proxy.newProxyInstance(getClass().getClassLoader(), new Class[]{SyncStore.class}, (proxy, call, args) -> {
-                if (call.getName().equals(method) && args[0].toString().startsWith(path)) throw new IOException(message);
+                if (call.getName().equals(method) && args[0].toString().startsWith(path)) action.run();
                 try { return call.invoke(real, args); }
                 catch (InvocationTargetException e) { throw e.getCause(); }
             });

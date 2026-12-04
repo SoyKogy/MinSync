@@ -92,7 +92,8 @@ final class CampaignReview {
 
     boolean hasInitialProgress() {
         for (String entry : files.keySet()) {
-            if (!entry.equals("setting/lastBuild") && !entry.equals("setting/lastBuildString")) return true;
+            if (!entry.equals("setting/lastBuild") && !entry.equals("setting/lastBuildString")
+                    && !entry.equals("setting/lastDirectory")) return true;
         }
         return false;
     }

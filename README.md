@@ -15,16 +15,18 @@ If you already use Syncthing, keep your existing installation. For a first setup
 1. In Mindustry, use **Settings → Game Data → Export Data** on each device.
 2. If the devices already share a Syncthing folder, use it. On a fresh setup, pair the devices in Syncthing, share one folder from either device and accept it on the other. You can choose where to keep it on each device. Wait for **Up to Date**. [Syncthing setup guide](https://docs.syncthing.net/intro/getting-started.html#configuring)
 3. Install the same JAR on both through **Mods → Import Mod** and fully restart Mindustry.
-4. On each device, open **Settings → MinSync → Link Syncthing folder** and select that same shared folder. On Android, grant folder access. If the picker only shows “Recent”, open its menu and choose **Show internal storage** when available. MinSync creates its subfolder and keeps backups on the device. Existing installations keep their settings.
-5. On the device with the campaign you want to send first, save and close the game. Wait for Syncthing, then start the other device. If it already has a campaign, compare the two before continuing.
+4. On each device, open **Settings → MinSync → Link Syncthing folder** and select the shared folder. On Android, tap **Use this folder** and grant access so the folder remains available after a restart. If the picker only shows “Recent”, open its menu and choose **Show internal storage** when available. MinSync creates its subfolder and keeps backups on the device. When updating a linked installation, keep the existing folder and options.
+5. On the source device, use **Save & Quit** in the sector. You can close Mindustry once the save is published. Let Syncthing transfer the files, then cold-start Mindustry on the other device and check your sector. In the beta.5 candidate, **Folder linked on this device** shows that setup is complete here. **First save received** appears once the receiver has verified a campaign. If both devices already had progress, **Review campaigns** opens in the menu. You can choose **Decide later** and return from Settings. In **Sync options** you can switch from opening the comparison automatically to showing a notice.
 
 ## Switch devices
+
+In beta.5, set up **Settings → MinSync → Verify delivery** on both devices. Select the shared folder and the other device. With exporting enabled, the receiver can send confirmation when it opens Mindustry and verifies the exact save. In **Sync options** you can enable a brief notification for each received save.
 
 **Save and close → wait for Syncthing → start the other device.** Check **Settings → MinSync** before entering a sector. On Android, fully close the game when switching devices. Resuming a background session keeps the campaign already loaded in memory.
 
 ## When both campaigns changed
 
-When MinSync detects two different campaigns, open **Settings → MinSync → Review campaigns** from the main menu. If the other copy just arrived, tap **Recheck pending import**. Compare unlocks exclusive to each campaign, differing saves and, when available, wave and play time. If there are more than five differences of either kind, you can expand the full list.
+When MinSync detects two different campaigns, open **Settings → MinSync → Review campaigns** from the main menu. If the other copy just arrived, tap **Recheck pending import**. Compare unlocks exclusive to each campaign, differing saves and, when available, wave and play time. The summary shows up to five differences of each kind. You can expand each campaign’s list or set **Sync options** to open the full lists every time.
 
 | Your choice | What happens |
 | --- | --- |
@@ -50,6 +52,8 @@ When you reconnect, let Syncthing finish, restart the other device, allow its re
 ## Backups and recovery
 
 Open **Settings → MinSync → Campaign backups** and choose a copy to export its ZIP. The local backup folder holds up to **10** pre-import ZIPs in `AutoSync/`, **5** failed imports in `FailedImports/`, and **5** conflict records in `Conflicts/` with the PC and Android copies. To restore a campaign, close both games, preserve any current progress, temporarily disable automatic sync, and use **Settings → Game Data → Import Data** with the chosen ZIP. Use the ZIP exported by beta.4 or later for this restore. It leaves sync paused. Check your sectors, then link the original folder when ready.
+
+If you lose a device, you can export the copies already stored on the remaining device while the other one is offline. Both branch backups stay in their folder after you restore one. If you used a custom backup folder, select it again under **Sync options** to see those copies.
 
 ## Compatibility and support
 

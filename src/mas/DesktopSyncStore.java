@@ -13,6 +13,11 @@ final class DesktopSyncStore implements SyncStore {
     private final Fi root;
     private final File rootFile;
 
+    static void replacePrivateFile(Fi temporary, Fi target) throws IOException {
+        java.nio.file.Files.move(temporary.file().toPath(), target.file().toPath(),
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+    }
+
     DesktopSyncStore(String path) throws IOException {
         rootFile = new File(path).getCanonicalFile();
         if (!rootFile.isAbsolute()) throw new IOException("Sync folder must be an absolute path.");

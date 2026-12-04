@@ -17,7 +17,7 @@ import java.util.List;
 import java.util.UUID;
 
 final class SyncCoordinator {
-    static final String modVersion = "0.3.0-beta.4";
+    static final String modVersion = "0.3.0-beta.5";
     private static final String rootMarker = "mas-root-id.txt";
 
     private final ExportManager archives = new ExportManager();
@@ -26,6 +26,8 @@ final class SyncCoordinator {
     private final String remoteRole;
     private final SyncStores.Opener stores;
     private SyncState state;
+    volatile DeliveryPublication exitPublication;
+    private SyncManifest verifiedAtStartup;
     String completedDecision;
 
     SyncCoordinator() throws IOException {
@@ -48,7 +50,8 @@ final class SyncCoordinator {
         }
     }
 
-    void markLocalDirty() throws IOException {
+    synchronized void markLocalDirty() throws IOException {
+        exitPublication = null;
         SyncState.markDirty();
         if (state.localDirty) return;
         state.localDirty = true;
@@ -56,11 +59,20 @@ final class SyncCoordinator {
     }
 
     synchronized boolean importIfNeeded() throws IOException {
+        verifiedAtStartup = null;
         return importIfNeeded(true);
     }
 
     synchronized boolean validatePendingImport() throws IOException {
         return importIfNeeded(false);
+    }
+
+    boolean hasReceivedCampaign() {
+        return verifiedAtStartup != null || state.lastRemoteSequence > 0;
+    }
+
+    boolean hasPublishedCampaign() {
+        return !state.latestExportGeneration.isEmpty();
     }
 
     private boolean importIfNeeded(boolean apply) throws IOException {
@@ -88,6 +100,7 @@ final class SyncCoordinator {
                 throw new IOException("Sync conflict: an applied generation changed identity or history.");
             }
             rememberRemote(manifest);
+            if (apply && !Vars.clientLoaded) verifiedAtStartup = manifest;
             if (apply && manifest.decision.startsWith("accept-")) acknowledge(sync, manifest);
             return false;
         }
@@ -102,6 +115,7 @@ final class SyncCoordinator {
             return false;
         }
 
+        if (apply && !Vars.clientLoaded) verifiedAtStartup = manifest;
         String expectedBase = state.expectedRemoteBase();
         boolean supersession = isSafeSupersession(state, manifest);
         ManifestSlot own = state.latestExportGeneration.isEmpty() ? null : latestManifest(sync, role);
@@ -155,6 +169,7 @@ final class SyncCoordinator {
         targetState.localDirty = false;
         targetState.syncedProgress = CampaignReview.archived(incoming).fingerprint;
         targetState.selectedProgress = "";
+        requireCurrentPublication(sync, remote.slot);
         if (matchingAcceptance) {
             // The selected snapshot was already installed offline. Keep everything played since then.
             targetState.localDirty = state.localDirty || !state.selectedProgress.equals(CampaignReview.local().fingerprint);
@@ -177,7 +192,12 @@ final class SyncCoordinator {
         return true;
     }
 
-    synchronized String exportIfEnabled() throws IOException {
+    String exportIfEnabled() throws IOException {
+        return exportIfEnabled(null);
+    }
+
+    synchronized String exportIfEnabled(LocalSectorSave sector) throws IOException {
+        exitPublication = null;
         if (!Core.settings.getBool("mas-enable-export")) return null;
         if (!state.pendingDecision.isEmpty()) return null;
         if (state.producerSequence == 0 && SyncManifest.genesis.equals(state.appliedGeneration)
@@ -191,13 +211,25 @@ final class SyncCoordinator {
             if (!sync.exists(receipt) || !own.manifest.generationId.equals(sync.readString(receipt))) return null;
         }
         ensureNoRemoteChange(sync);
-        if (!state.syncedProgress.isEmpty() && !localProgressChanged()) return null;
+        if (!state.syncedProgress.isEmpty() && !localProgressChanged()) {
+            if (sector == null || own == null) return null;
+            Fi committed = copyAndValidatePayload(sync, own, "confirmed.zip");
+            try {
+                sector.verify(CampaignReview.archived(committed));
+                exitPublication = new DeliveryPublication(own.manifest, sync, Core.settings.getString("mas-sync-child", ""));
+                return own.manifest.generationId;
+            } finally {
+                committed.delete();
+            }
+        }
 
         Fi archive = workDirectory().child("export.zip");
         archive.delete();
         try {
             archives.createArchive(archive);
             archives.validateArchive(archive);
+            CampaignReview snapshot = CampaignReview.archived(archive);
+            if (sector != null) sector.verify(snapshot);
             Hashing.Result localHash;
             try (InputStream input = archive.read()) {
                 localHash = Hashing.digest(input);
@@ -226,14 +258,64 @@ final class SyncCoordinator {
             SyncState published = state.copy();
             recordPublication(published, manifest, slot);
             published.localDirty = false;
-            published.syncedProgress = CampaignReview.local().fingerprint;
+            published.syncedProgress = snapshot.fingerprint;
             published.save();
             state = published;
             SyncState.clearDirty();
+            if (sector != null) exitPublication = new DeliveryPublication(manifest, sync, Core.settings.getString("mas-sync-child", ""));
             return manifest.generationId;
         } finally {
             archive.delete();
         }
+    }
+
+    synchronized boolean stillPublished(DeliveryPublication expected) throws IOException {
+        if (expected == null || exitPublication != expected || !state.latestExportGeneration.equals(expected.manifest.generationId)) return false;
+        ManifestSlot latest = latestManifest(expected.store, role);
+        return latest != null && equivalentRevision(expected.manifest, latest.manifest);
+    }
+
+    static final class Confirmation {
+        final SyncManifest publication;
+        final String devicePair;
+
+        Confirmation(SyncManifest publication, String devicePair) {
+            this.publication = publication;
+            this.devicePair = devicePair;
+        }
+    }
+
+    synchronized Confirmation checkDelivery(DeliveryConnection connection, String self) throws IOException {
+        SyncStore sync = syncStore(false);
+        if (sync == null) return null;
+        if (verifiedAtStartup != null && Core.settings.getBool("mas-enable-export")) {
+            ManifestSlot remote = latestManifest(sync, remoteRole);
+            if (remote != null && equivalentRevision(remote.manifest, verifiedAtStartup)) {
+                String path = role + "/delivery-" + receiptId(connection.folder, connection.receiver, self) + ".txt";
+                String receipt = receiptFor(verifiedAtStartup);
+                if (!sync.exists(path) || !receipt.equals(sync.readString(path))) sync.writeString(path, receipt);
+            }
+        }
+        if (!hasPublishedCampaign()) return null;
+        ManifestSlot own = latestManifest(sync, role);
+        if (own == null || !own.manifest.producerId.equals(state.deviceId)
+                || own.manifest.producerSequence != state.producerSequence
+                || !own.manifest.generationId.equals(state.latestExportGeneration)) return null;
+        String pair = receiptId(connection.folder, self, connection.receiver);
+        String path = remoteRole + "/delivery-" + pair + ".txt";
+        if (!sync.exists(path) || !receiptFor(own.manifest).equals(sync.readString(path))) return null;
+        requireCurrentPublication(sync, own);
+        return new Confirmation(own.manifest, pair);
+    }
+
+    private static String receiptFor(SyncManifest manifest) {
+        return manifest.producerId + "\n" + manifest.producerSequence + "\n" + manifest.generationId
+                + "\n" + manifest.payloadSize + "\n" + manifest.sha256;
+    }
+
+    private static String receiptId(String folder, String sender, String receiver) {
+        String pair = folder + "\n" + sender + "\n" + receiver;
+        return Hashing.hex(Hashing.sha256().digest(pair.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
     }
 
     static final class Divergence extends IOException {
@@ -318,10 +400,14 @@ final class SyncCoordinator {
         record.sha256 = selected.sha256;
         record.generationId = record.decisionId();
         String prefix = archivePrefix(record);
-        publishFile(backup, prefix + role + ".zip", local, "application/zip", localHash);
-        publishFile(backup, prefix + remoteRole + ".zip", workDirectory().child("incoming.zip"), "application/zip", peerHash);
-        writeManifest(backup, prefix + "record.json", record);
-        retainDecisions(backup, prefix);
+        try {
+            publishFile(backup, prefix + role + ".zip", local, "application/zip", localHash);
+            publishFile(backup, prefix + remoteRole + ".zip", workDirectory().child("incoming.zip"), "application/zip", peerHash);
+            writeManifest(backup, prefix + "record.json", record);
+            retainDecisions(backup, prefix);
+        } catch (IOException | RuntimeException failure) {
+            throw new IOException("Backup failed before staging the campaign choice.", failure);
+        }
 
         SyncState staged = state.copy();
         staged.pendingDecision = record.toJson();
@@ -502,7 +588,7 @@ final class SyncCoordinator {
         return child.isEmpty() ? parent : new SharedSubfolder(parent, child);
     }
 
-    void connect(String location) throws IOException {
+    synchronized void connect(String location) throws IOException {
         SyncStore parent = sharedFolder(location, "");
         if (!Vars.android && !(new File(location).isDirectory() && new File(location).canWrite()))
             throw new IOException("Shared folder permission denied.");
@@ -526,6 +612,18 @@ final class SyncCoordinator {
         }
         backupStore(stores, Core.settings.getString("mas-backup-location", ""), location);
         boolean first = Core.settings.getString("mas-sync-location", "").isEmpty();
+        if (first && !state.pendingDecision.isEmpty()) {
+            // Native Import Data restores unlinked settings but keeps this device's sync history.
+            ManifestSlot own = latestManifest(selected, role);
+            if (own == null || !equivalentRevision(SyncManifest.fromJson(state.pendingDecision), own.manifest)) {
+                SyncState restored = state.copy();
+                clearDecision(restored);
+                restored.selectedProgress = "";
+                restored.localDirty = true;
+                restored.save();
+                state = restored;
+            }
+        }
         Core.settings.put("mas-sync-location", location);
         Core.settings.put("mas-sync-child", child);
         if (first) {
@@ -696,7 +794,16 @@ final class SyncCoordinator {
 
     private CommittedSlot latestCommitted(SyncStore store, String producerRole, String localName) throws IOException {
         ManifestSlot newest = latestManifest(store, producerRole);
-        return newest == null ? null : new CommittedSlot(newest, copyAndValidatePayload(store, newest, localName));
+        if (newest == null) return null;
+        Fi payload = copyAndValidatePayload(store, newest, localName);
+        if (producerRole.equals(remoteRole)) requireCurrentPublication(store, newest);
+        return new CommittedSlot(newest, payload);
+    }
+
+    private void requireCurrentPublication(SyncStore store, ManifestSlot captured) throws IOException {
+        ManifestSlot current = latestManifest(store, captured.manifest.producerRole);
+        if (current == null || !current.slot.equals(captured.slot) || !equivalentRevision(current.manifest, captured.manifest))
+            throw new IOException("Incomplete transfer: publication changed during verification.");
     }
 
     private Fi copyAndValidatePayload(SyncStore store, ManifestSlot slot, String localName) throws IOException {
@@ -825,19 +932,41 @@ final class SyncCoordinator {
     }
 
     private void ensureNoRemoteChange(SyncStore sync) throws IOException {
+        if (hasRemoteChange(sync)) throw new IOException("Peer pending; recheck the pending import.");
+    }
+
+    synchronized boolean campaignNeedsCheck() throws IOException {
+        SyncStore sync = syncStore(false);
+        if (sync == null) return false;
+        if (!state.pendingDecision.isEmpty()) {
+            if (!state.decisionApplied) return true;
+            ManifestSlot peer = latestManifest(sync, remoteRole);
+            return peer != null && !equivalentRevision(SyncManifest.fromJson(state.reviewedPeer), peer.manifest);
+        }
+        if (!state.selectedProgress.isEmpty()) {
+            ManifestSlot own = latestManifest(sync, role);
+            ManifestSlot peer = latestManifest(sync, remoteRole);
+            if (own != null && peer != null && own.manifest.decision.startsWith("offer-")
+                    && own.manifest.otherParent.equals(peer.manifest.generationId)
+                    && own.manifest.peerHash.equals(peer.manifest.sha256)) return false;
+        }
+        return hasRemoteChange(sync);
+    }
+
+    private boolean hasRemoteChange(SyncStore sync) throws IOException {
         ManifestSlot remote = latestManifest(sync, remoteRole);
-        if (remote == null) return;
+        if (remote == null) return false;
         SyncManifest manifest = remote.manifest;
-        if (manifest.generationId.equals(state.appliedGeneration) && state.lastRemoteGeneration.isEmpty()) return;
+        if (manifest.generationId.equals(state.appliedGeneration) && state.lastRemoteGeneration.isEmpty()) return false;
         if (state.lastRemoteProducerId.equals(manifest.producerId)) {
-            if (manifest.producerSequence < state.lastRemoteSequence) return;
+            if (manifest.producerSequence < state.lastRemoteSequence) return false;
             if (manifest.producerSequence == state.lastRemoteSequence) {
                 if (manifest.generationId.equals(state.lastRemoteGeneration) && manifest.sha256.equals(state.lastRemoteSha256)
-                        && manifest.payloadSize == state.lastRemotePayloadSize && manifest.baseGenerationId.equals(state.lastRemoteBase)) return;
+                        && manifest.payloadSize == state.lastRemotePayloadSize && manifest.baseGenerationId.equals(state.lastRemoteBase)) return false;
                 throw new IOException("Sync conflict: the recorded peer revision changed.");
             }
         }
-        throw new IOException("Peer pending; recheck the pending import.");
+        return true;
     }
 
     private void reconcileOwnPublication(SyncStore sync) throws IOException {
@@ -922,10 +1051,11 @@ final class SyncCoordinator {
     }
 
     static boolean supportsDecisionRecords(String version) {
-        return modVersion.equals(version) || "0.3.0-beta.3".equals(version) || "0.3.0-beta.2".equals(version);
+        return modVersion.equals(version) || "0.3.0-beta.4".equals(version)
+                || "0.3.0-beta.3".equals(version) || "0.3.0-beta.2".equals(version);
     }
 
-    private static boolean equivalentRevision(SyncManifest first, SyncManifest second) {
+    static boolean equivalentRevision(SyncManifest first, SyncManifest second) {
         return first.producerRole.equals(second.producerRole)
                 && first.producerSequence == second.producerSequence
                 && first.generationId.equals(second.generationId)

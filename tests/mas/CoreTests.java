@@ -29,6 +29,111 @@ class CoreTests {
     Path temporary;
 
     @Test
+    void indexEvidenceRequiresTheSelectedReceiverAndBothMatchingVersions() {
+        String entry = "{name:'pc/slot-a.zip',type:'FILE_INFO_TYPE_FILE',size:27,numBlocks:1,blocksHash:'expected',"
+                + "deleted:false,invalid:false,ignored:false,mustRescan:false,version:['peer:3']}";
+        String response = "{local:" + entry + ",global:" + entry + ",availability:[{id:'peer',fromTemporary:false}]}";
+        java.util.function.Predicate<String> advertised = json -> DeliveryPublication.matches(
+                new arc.util.serialization.JsonReader().parse(json.replace('\'', '"')),
+                "pc/slot-a.zip", 27, 1, "expected", "peer");
+        assertTrue(advertised.test(response));
+        assertTrue(advertised.test(response.replace("pc/slot", "pc\\\\slot")));
+        for (String changed : new String[]{
+                response.replace("id:'peer'", "id:'other'"), response.replace("fromTemporary:false", "fromTemporary:true"),
+                response.replaceFirst("peer:3", "peer:1"), response.replaceFirst("expected", "earlier"),
+                response.replaceFirst("mustRescan:false", "mustRescan:true"), response.replace("slot-a.zip", "slot-b.zip")}) {
+            assertFalse(advertised.test(changed));
+        }
+    }
+
+    @Test
+    void reusedSlotBlockHashesMatchThePublishedBytes() throws IOException {
+        int blockSize = 256 * 1024;
+        byte[] contents = new byte[blockSize + 1];
+        contents[blockSize] = 42;
+        byte[] first = Hashing.sha256().digest(Arrays.copyOf(contents, blockSize));
+        byte[] last = Hashing.sha256().digest(new byte[]{42});
+        java.security.MessageDigest blocks = Hashing.sha256();
+        blocks.update(first);
+        String expected = java.util.Base64.getEncoder().encodeToString(blocks.digest(last));
+        String sha = Hashing.digest(new ByteArrayInputStream(contents)).sha256;
+        assertEquals(expected, DeliveryPublication.blocksHash(new ByteArrayInputStream(contents), contents.length, sha, 2));
+        contents[blockSize] = 41;
+        assertNull(DeliveryPublication.blocksHash(new ByteArrayInputStream(contents), contents.length, sha, 2));
+    }
+
+    @Test
+    void deliveryAuthorizationStaysOutsideTheCampaignAndCanBeRemoved() throws Exception {
+        Settings previous = Core.settings;
+        boolean android = Vars.android;
+        var profile = new Settings() {
+            void finishBackups() throws InterruptedException {
+                executor.shutdown();
+                assertTrue(executor.awaitTermination(30, java.util.concurrent.TimeUnit.SECONDS));
+            }
+        };
+        try {
+            Vars.android = false;
+            Core.settings = profile;
+            Fi data = new Fi(temporary.resolve("profile").toFile());
+            Core.settings.setDataDirectory(data);
+            Core.settings.load();
+            DeliveryConnection connection = new DeliveryConnection();
+            connection.key = java.util.UUID.randomUUID().toString();
+            connection.receiver = "test-receiver";
+            connection.save();
+            assertEquals(connection.key, DeliveryConnection.load().key);
+            Fi archive = new Fi(temporary.resolve("archive.zip").toFile());
+            Core.settings.put("lastBuild", 159);
+            new ExportManager().createArchive(archive);
+            try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(archive.file())) {
+                for (ZipEntry entry : java.util.Collections.list(zip.entries())) {
+                    assertFalse(entry.getName().startsWith("mas-private/"));
+                    try (java.io.InputStream in = zip.getInputStream(entry)) {
+                        assertFalse(new String(in.readAllBytes(), StandardCharsets.ISO_8859_1).contains(connection.key));
+                    }
+                }
+            }
+            connection.endpoint = "https://example.invalid";
+            assertThrows(IOException.class, () -> connection.get("system/status"));
+            DeliveryConnection.disconnect();
+            assertTrue(DeliveryConnection.load().key.isEmpty());
+        } finally {
+            Core.settings = previous;
+            Vars.android = android;
+            profile.finishBackups();
+        }
+    }
+
+    @Test
+    void exitConfirmationRequiresFreshMetadataAndTheCompletePrimaryStream() throws IOException {
+        Fi primary = new Fi(temporary.resolve("sector.msav").toFile());
+        try (java.io.DataOutputStream out = new java.io.DataOutputStream(
+                new java.util.zip.DeflaterOutputStream(primary.write(false)))) {
+            out.write(mindustry.io.SaveIO.header);
+            out.writeInt(mindustry.io.SaveIO.getVersion().version);
+            out.writeInt(15);
+            out.writeShort(1);
+            out.writeUTF("rules");
+            out.writeUTF("null");
+            out.write(new byte[32768]);
+        }
+        var before = mindustry.io.SaveIO.getMeta(primary);
+        var after = mindustry.io.SaveIO.getMeta(primary);
+        assertFalse(LocalSectorSave.confirmed(primary, before, before));
+        assertTrue(LocalSectorSave.confirmed(primary, before, after));
+        after.tags.put("wave", "2");
+        assertFalse(LocalSectorSave.confirmed(primary, before, after));
+        after.tags.remove("wave");
+        primary.copyTo(mindustry.io.SaveIO.backupFileFor(primary));
+        byte[] bytes = primary.readBytes();
+        primary.writeBytes(Arrays.copyOf(bytes, bytes.length - 4));
+        assertFalse(LocalSectorSave.confirmed(primary, before, after));
+        primary.delete();
+        assertFalse(LocalSectorSave.confirmed(primary, before, after));
+    }
+
+    @Test
     void hashesAndCopiesWithoutChangingData() throws Exception {
         byte[] source = "abc".getBytes(StandardCharsets.UTF_8);
         ByteArrayOutputStream output = new ByteArrayOutputStream();
@@ -61,6 +166,7 @@ class CoreTests {
         assertEquals("mas-error-incompatible", MindustryAutomaticSync.failureKey(new IOException("Protocol version mismatch")));
         assertEquals("mas-error-checksum", MindustryAutomaticSync.failureKey(new IOException("Checksum mismatch")));
         assertEquals("mas-error-incomplete", MindustryAutomaticSync.failureKey(new IOException("Payload is incomplete")));
+        assertEquals("mas-original-folder", MindustryAutomaticSync.failureKey(new IOException("The Auto Sync folder identity is missing. Restore the original folder.")));
         assertEquals("mas-error-backup", MindustryAutomaticSync.failureKey(new IOException("Backup failed")));
     }
 
@@ -110,6 +216,7 @@ class CoreTests {
         assertThrows(IllegalArgumentException.class, () -> oversized.validate("pc", "slot-a.zip"));
 
         assertTrue(SyncCoordinator.isSupportedModVersion("0.2.0"));
+        assertTrue(SyncCoordinator.supportsDecisionRecords("0.3.0-beta.4"));
         assertTrue(SyncCoordinator.isSupportedModVersion(SyncCoordinator.modVersion));
         assertFalse(SyncCoordinator.isSupportedModVersion("0.1.0"));
     }
@@ -311,9 +418,23 @@ class CoreTests {
             writeProfile("pc-1");
 
             SyncCoordinator coordinator = new SyncCoordinator();
-            String pcGeneration = coordinator.exportIfEnabled();
+            Fi sector = data.child("saves/sector-test.msav");
+            sector.writeString("autosave", false);
+            LocalSectorSave autosave = new LocalSectorSave(sector);
+            sector.writeString("last change", false);
+            SyncCoordinator publisher = coordinator;
+            assertThrows(IOException.class, () -> publisher.exportIfEnabled(autosave));
+            assertFalse(syncRoot.child("pc/slot-a.json").exists());
+            String pcGeneration = coordinator.exportIfEnabled(new LocalSectorSave(sector));
+            assertTrue(coordinator.stillPublished(coordinator.exitPublication));
+            DeliveryPublication published = coordinator.exitPublication;
+            String originalText = published.manifest.toJson();
+            String formatted = "\n" + originalText + "\n";
+            assertArrayEquals(formatted.getBytes(StandardCharsets.UTF_8), published.publishedManifestBytes(formatted));
+            assertNull(published.publishedManifestBytes(originalText.replace(published.manifest.generationId, "old")));
             DesktopSyncStore store = new DesktopSyncStore(syncRoot.absolutePath());
             assertTrue(store.exists("mas-root-pc.txt"));
+            assertFalse(coordinator.campaignNeedsCheck());
 
             SyncState interruptedExport = SyncState.load();
             interruptedExport.producerSequence = 0;
@@ -327,13 +448,18 @@ class CoreTests {
             assertFalse(coordinator.importIfNeeded());
             assertFalse(SyncState.hasDirtyMarker());
             assertFalse(SyncState.load().localDirty);
+            assertEquals(pcGeneration, coordinator.exportIfEnabled(new LocalSectorSave(sector)));
+            DeliveryPublication beforeChange = coordinator.exitPublication;
 
             settings.put("mas-enable-export", false);
             writeProfile("pc-disabled-change");
             coordinator.markLocalDirty();
             assertNull(coordinator.exportIfEnabled());
+            assertFalse(store.exists("pc/slot-b.json"));
+            assertFalse(store.exists("pc/slot-b.zip"));
             settings.put("mas-enable-export", true);
             pcGeneration = coordinator.exportIfEnabled();
+            assertFalse(coordinator.stillPublished(beforeChange));
 
             store.writeString("pc/slot-a.sync-conflict-test.json", "{}");
             assertThrows(IOException.class, coordinator::exportIfEnabled);
@@ -359,6 +485,8 @@ class CoreTests {
             android.modVersion = "0.2.0";
 
             manager.copyTree(androidArchive, syncRoot.child("android/slot-a.zip"));
+            assertEquals("mas-error-incomplete", MindustryAutomaticSync.failureKey(
+                    assertThrows(IOException.class, coordinator::campaignNeedsCheck)));
             assertThrows(IOException.class, coordinator::importIfNeeded);
             android.producerId = SyncState.load().deviceId;
             store.writeString("android/slot-a.json", android.toJson());
@@ -377,6 +505,7 @@ class CoreTests {
             backups.writeString(other, "other device's copy");
             backups.writeString(other + ".pending.json", "{\"device\":\"" + android.producerId + "\"}");
             assertTrue(coordinator.importIfNeeded());
+            assertFalse(coordinator.campaignNeedsCheck());
             assertEquals("android-1", Vars.saveDirectory.child("marker.txt").readString());
             assertFalse(backups.exists(orphan));
             assertFalse(backups.exists(orphan + ".pending.json"));
@@ -394,6 +523,12 @@ class CoreTests {
             manager.copyTree(androidArchive, syncRoot.child("android/slot-b.zip"));
             store.writeString("android/slot-b.json", divergent.toJson());
             assertThrows(IOException.class, coordinator::importIfNeeded);
+            SyncCoordinator blocked = coordinator;
+            byte[] previousZip = syncRoot.child("pc/slot-a.zip").readBytes();
+            String previousManifest = store.readString("pc/slot-a.json");
+            assertThrows(IOException.class, () -> blocked.exportIfEnabled(new LocalSectorSave(sector)));
+            assertArrayEquals(previousZip, syncRoot.child("pc/slot-a.zip").readBytes());
+            assertEquals(previousManifest, store.readString("pc/slot-a.json"));
             store.delete("android/slot-b.json");
             store.delete("android/slot-b.zip");
 

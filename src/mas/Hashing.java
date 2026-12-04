@@ -28,12 +28,7 @@ final class Hashing {
     }
 
     static Result copy(InputStream input, OutputStream output, long maxBytes) throws IOException {
-        MessageDigest digest;
-        try {
-            digest = MessageDigest.getInstance("SHA-256");
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 is not available.", e);
-        }
+        MessageDigest digest = sha256();
 
         byte[] buffer = new byte[8192];
         long size = 0;
@@ -47,7 +42,15 @@ final class Hashing {
         return new Result(size, hex(digest.digest()));
     }
 
-    private static String hex(byte[] value) {
+    static MessageDigest sha256() {
+        try {
+            return MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is not available.", e);
+        }
+    }
+
+    static String hex(byte[] value) {
         StringBuilder result = new StringBuilder(value.length * 2);
         for (byte b : value) result.append(String.format("%02x", b & 0xff));
         return result.toString();
