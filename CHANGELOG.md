@@ -4,6 +4,9 @@ All notable changes to this independent fork are documented here. The format fol
 
 ## [Unreleased]
 
+- Both devices now show the same six setup steps. Numbered instructions cover the Syncthing fields, folder suggestions, pairing and first save. The guide remembers its position and links to the full instructions in the repository.
+- Delivery setup explains where to copy the API key, preserves entries after an error and shows the certificate field for HTTPS. The map checks incoming saves, while the delivery button checks receipt on the other device. Backup exports and campaign decisions describe their effects.
+
 ### 0.3.0-beta.5
 
 - On first setup, browsing to the mod JAR no longer makes an empty campaign appear in the comparison.

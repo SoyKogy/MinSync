@@ -206,7 +206,12 @@ public class MindustryAutomaticSync extends Mod {
                         confirmed[0] = received;
                     }
                 });
-                body.button("@mas-delivery-check", this::refreshDelivery).disabled(b -> checkingDelivery).minHeight(48f).row();
+                if (deliveryConfigured())
+                    body.button("@mas-delivery-check", this::refreshDelivery).disabled(b -> checkingDelivery).minHeight(48f).row();
+                else body.button("@mas-delivery", () -> openDelivery(() -> {
+                    dialog.hide();
+                    showExitResult(result, publication);
+                })).minHeight(48f).row();
                 refreshDelivery();
             }
             if (failed && pendingPublication != null) {
@@ -259,6 +264,17 @@ public class MindustryAutomaticSync extends Mod {
     private void deliveryChanged() {
         deliveryRevision++;
         deliveryKey = "mas-delivery-pending";
+    }
+
+    private boolean deliveryConfigured() {
+        try { return !DeliveryConnection.load().receiver.isEmpty(); }
+        catch (RuntimeException unavailable) { return false; }
+    }
+
+    private void openDelivery(Runnable refresh) {
+        DeliverySettings settings = new DeliverySettings();
+        settings.hidden(() -> { deliveryChanged(); refreshDelivery(); refresh.run(); });
+        settings.show();
     }
 
     private String deliveryText() {
@@ -350,6 +366,7 @@ public class MindustryAutomaticSync extends Mod {
         if (value.contains("sync and backup folders must not overlap") || value.contains("backup folder is shared by syncthing"))
             return "mas-backup-outside-sync";
         if (value.contains("backup") && !value.contains("checksum")) return "mas-error-backup";
+        if (value.contains("syncthing conflict detected")) return "mas-error-file-conflict";
         if (value.contains("conflict")) return "mas-error-conflict";
         if (value.contains("version") || value.contains("protocol") || value.contains("incompatible")) return "mas-error-incompatible";
         if (value.contains("checksum") || value.contains("corrupt")) return "mas-error-checksum";
@@ -414,10 +431,13 @@ public class MindustryAutomaticSync extends Mod {
                     .wrap().color(arc.graphics.Color.lightGray).padTop(6f).row();
         }).row();
         if (!linked) {
+            table.button("@mas-guide", () -> new SetupGuide(() -> chooseShared(table)).show()).minHeight(52f).row();
             table.button("@mas-connect", mindustry.gen.Icon.folder, () -> chooseShared(table)).minHeight(52f).row();
             table.button("@mas-backups", mindustry.gen.Icon.download, this::showBackups).minHeight(48f).row();
             return;
         }
+        table.button(Core.settings.has("mas-guide-step") ? "@mas-guide-resume" : "@mas-guide",
+                () -> new SetupGuide(() -> chooseShared(table)).show()).minHeight(48f).row();
         if (coordinator != null && coordinator.canReconsider()
                 && ("mas-error-decision-backup".equals(statusKey) || "mas-review-expired".equals(statusKey))) {
             table.button("@mas-reconsider", () -> {
@@ -438,18 +458,15 @@ public class MindustryAutomaticSync extends Mod {
             table.button("@mas-retry-publish", () -> { showExitResult(exportNow()); buildSettings(table); }).minHeight(48f).row();
         }
         table.label(this::deliveryText).wrap().left().row();
-        table.button("@mas-delivery-check", this::refreshDelivery).disabled(b -> checkingDelivery || !Vars.state.isMenu()).minHeight(48f).row();
+        if (deliveryConfigured())
+            table.button("@mas-delivery-check", this::refreshDelivery).disabled(b -> checkingDelivery || !Vars.state.isMenu()).minHeight(48f).row();
         table.button("@mas-retry", () -> {
             retryImport();
             buildSettings(table);
         }).minHeight(48f).row();
         table.button("@mas-backups", mindustry.gen.Icon.download, this::showBackups).minHeight(48f).row();
         table.button("@mas-options", mindustry.gen.Icon.settings, () -> options(table)).minHeight(48f).row();
-        table.button("@mas-delivery", () -> {
-            DeliverySettings settings = new DeliverySettings();
-            settings.hidden(() -> { deliveryChanged(); refreshDelivery(); });
-            settings.show();
-        }).minHeight(48f).row();
+        table.button("@mas-delivery", () -> openDelivery(() -> buildSettings(table))).minHeight(48f).row();
     }
 
     private void chooseShared(SettingsMenuDialog.SettingsTable table) {
@@ -472,18 +489,21 @@ public class MindustryAutomaticSync extends Mod {
         BaseDialog dialog = new BaseDialog("@mas-options");
         dialog.cont.pane(body -> {
             body.defaults().width(Math.min(420f, Core.graphics.getWidth() / arc.scene.ui.layout.Scl.scl() * 0.87f)).pad(5f).left();
+            body.add("@mas-options-transfers").color(mindustry.graphics.Pal.accent).row();
             for (String key : new String[]{"mas-enable-import", "mas-enable-export"}) {
-                body.check(Core.bundle.get("setting." + key + ".name"), Core.settings.getBool(key), enabled -> {
+                wrappedCheck(body, "setting." + key + ".name", Core.settings.getBool(key), enabled -> {
                     Core.settings.put(key, enabled);
                     if (key.equals("mas-enable-import") && !Core.settings.getString("mas-status-key", "").startsWith("mas-review-"))
                         setStatus(enabled ? "mas-status-restart-required" : "mas-status-import-disabled");
                     buildSettings(table);
-                }).row();
+                });
             }
+            body.add("@mas-options-notices").color(mindustry.graphics.Pal.accent).row();
             preference(body, "mas-show-pending-exit", true);
             preference(body, "mas-notify-received", false);
             preference(body, "mas-auto-review", true);
             preference(body, "mas-review-expanded", false);
+            body.add("@mas-options-folders").color(mindustry.graphics.Pal.accent).row();
             body.button("@mas-choose-sync-folder", () -> { dialog.hide(); chooseShared(table); }).row();
             body.button("@mas-choose-backup-location", () -> FileManager.showDirectoryChooser(
                     Core.bundle.get("mas-choose-backup-folder"), location -> {
@@ -542,11 +562,11 @@ public class MindustryAutomaticSync extends Mod {
                         if (!names.contains(recordName)) continue;
                         String role = name.endsWith("pc.zip") ? "pc" : "android";
                         long sequence = Long.parseLong(name.substring(0, 19));
-                        label = "#" + sequence + " · " + (role.equals("pc") ? "PC" : "Android");
+                        label = "#" + sequence + " - " + (role.equals("pc") ? "PC" : "Android");
                         try {
                             String decision = SyncManifest.fromJson(store.readString(group + "/" + recordName)).decision;
                             if (decision != null && decision.matches("(offer|accept)-(pc|android)"))
-                                label += " · " + Core.bundle.get(decision.endsWith("-" + role) ? "mas-backup-chosen" : "mas-backup-alternative");
+                                label += " - " + Core.bundle.get(decision.endsWith("-" + role) ? "mas-backup-chosen" : "mas-backup-alternative");
                         } catch (IOException | IllegalArgumentException unreadable) { /* The archive can still be recovered. */ }
                         exportName = "campaign-" + sequence + "-" + role + "-" + name.substring(20, 28);
                     } else continue;
@@ -556,7 +576,7 @@ public class MindustryAutomaticSync extends Mod {
                         heading = true;
                     }
                     any = true;
-                    body.button(label, mindustry.gen.Icon.download, () -> mindustry.ui.FileChooser.export("MinSync-" + exportName, "zip", file -> {
+                    body.button(Core.bundle.format("mas-export-backup", label), mindustry.gen.Icon.download, () -> mindustry.ui.FileChooser.export("MinSync-" + exportName, "zip", file -> {
                         arc.files.Fi copy = Core.settings.getDataDirectory().child("mas-work/backup-copy.zip");
                         arc.files.Fi recovery = copy.sibling("recovery.zip");
                         try {
@@ -619,9 +639,9 @@ public class MindustryAutomaticSync extends Mod {
                 body.defaults().width(Math.min(500f, Core.graphics.getWidth() / arc.scene.ui.layout.Scl.scl() * 0.85f)).pad(5f);
                 if (afterSave) body.add("@mas-exit-publish-failed").wrap().left().row();
                 body.add("@mas-review-summary").wrap().left().row();
-                body.add("@mas-campaign-" + device).color(mindustry.graphics.Pal.accent).left().row();
+                deviceHeading(body, device, "@mas-campaign-" + device);
                 addDifferences(body, review.local, review.remote);
-                body.add("@mas-campaign-" + peer).color(mindustry.graphics.Pal.accent).left().row();
+                deviceHeading(body, peer, "@mas-campaign-" + peer);
                 addDifferences(body, review.remote, review.local);
                 body.button("@mas-keep-" + device, () -> confirmReview(dialog, review, device)).row();
                 body.button("@mas-keep-" + peer, () -> confirmReview(dialog, review, peer)).row();
@@ -636,6 +656,14 @@ public class MindustryAutomaticSync extends Mod {
         }
     }
 
+    static void deviceHeading(arc.scene.ui.layout.Table body, String role, String label) {
+        body.table(header -> {
+            header.left();
+            header.image(Core.atlas.find("mas-guide-" + role)).size(22f).padRight(7f);
+            header.add(label).color(mindustry.graphics.Pal.accent);
+        }).row();
+    }
+
     private void addDifferences(arc.scene.ui.layout.Table body, CampaignReview campaign, CampaignReview other) {
         arc.struct.Seq<String> saves = campaign.differingSaves(other);
         arc.struct.Seq<String> unlocks = campaign.exclusiveUnlocks(other);
@@ -645,7 +673,7 @@ public class MindustryAutomaticSync extends Mod {
             int limit = all ? Integer.MAX_VALUE : 5;
             arc.struct.Seq<String> visible = unlocks.copy();
             visible.truncate(limit);
-            String names = visible.isEmpty() ? "—" : visible.toString(", ") + (unlocks.size > limit ? " …" : "");
+            String names = visible.isEmpty() ? "-" : visible.toString(", ") + (unlocks.size > limit ? " ..." : "");
             summary.setText(Core.bundle.format("mas-review-files", campaign.saves, campaign.unlocks,
                     campaign.changedSaves(saves, limit), names));
         };

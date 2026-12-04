@@ -11,7 +11,7 @@ author: "SoyKogy (fork), based on the original by ascpial"
 main: "mas.MindustryAutomaticSync"
 
 #the mod description as seen in the mod dialog
-subtitle: "PC / Android · Syncthing"
+subtitle: "PC / Android - Syncthing"
 repo: "SoyKogy/MinSync"
 description: "Continue your campaign on PC or Android. Link your Syncthing folder in Settings / MinSync. Both devices can choose which save to keep.\n\nContinúa tu campaña en PC o Android. Vincula tu carpeta de Syncthing en Ajustes / MinSync. Puedes elegir la partida desde cualquiera de los dos dispositivos."
 

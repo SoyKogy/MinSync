@@ -116,7 +116,7 @@ final class DeliveryConnection {
                 && key.equals(other.key) && certificate.equals(other.certificate);
     }
 
-    JsonValue get(String path) throws IOException {
+    URI guiAddress() throws IOException {
         URI uri;
         try { uri = URI.create(endpoint.trim()); }
         catch (IllegalArgumentException invalid) { throw new IOException("endpoint"); }
@@ -125,6 +125,12 @@ final class DeliveryConnection {
                 || !("http".equals(uri.getScheme()) || "https".equals(uri.getScheme())) || uri.getUserInfo() != null
                 || uri.getQuery() != null || uri.getFragment() != null || uri.getPort() > 65535
                 || !("".equals(uri.getPath()) || "/".equals(uri.getPath()))) throw new IOException("endpoint");
+        return uri;
+    }
+
+    JsonValue get(String path) throws IOException {
+        URI uri = guiAddress();
+        String host = uri.getHost();
         if (key.trim().isEmpty() || key.indexOf('\r') >= 0 || key.indexOf('\n') >= 0) throw new IOException("key");
         // Use a literal loopback address even when the player entered localhost.
         URL url = new URL(uri.getScheme(), "[::1]".equals(host) ? host : "127.0.0.1", uri.getPort(), "/rest/" + path);

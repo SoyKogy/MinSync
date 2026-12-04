@@ -24,6 +24,10 @@ final class DeliverySettings extends BaseDialog {
     }
 
     private void form() {
+        form(null);
+    }
+
+    private void form(DeliveryConnection draft) {
         body.clearChildren();
         DeliveryConnection saved;
         try {
@@ -38,26 +42,38 @@ final class DeliverySettings extends BaseDialog {
                     caption(saved.receiverLabel, shortId(saved.receiver)))).wrap().left().row();
             disconnectButton();
         }
+        DeliveryConnection fields = draft == null ? saved : draft;
         body.add("@mas-delivery-help").wrap().left().row();
-        body.add("@mas-delivery-url").left().row();
-        TextField address = new TextField(saved.endpoint);
+        body.add("@mas-delivery-url").wrap().left().row();
+        TextField address = new TextField(fields.endpoint);
         body.add(address).row();
+        body.button("@mas-guide-web", () -> {
+            DeliveryConnection local = new DeliveryConnection();
+            local.endpoint = address.getText();
+            try {
+                String url = local.guiAddress().toString();
+                if (!Core.app.openURI(url)) Vars.ui.showInfo(url);
+            } catch (java.io.IOException invalid) { Vars.ui.showInfo("@mas-delivery-endpoint"); }
+        }).minHeight(44f).row();
+        body.add("@mas-delivery-key-help").wrap().left().row();
         body.add("@mas-delivery-key").left().row();
-        TextField key = new TextField(saved.key);
+        TextField key = new TextField(fields.key);
         key.setPasswordMode(true);
         key.setPasswordCharacter('*');
         if (Vars.android) {
             body.button("@mas-delivery-enter-key", () -> AndroidTreeSyncStore.enterApiKey(
                     Core.bundle.get("mas-delivery-key"), key::setText)).minHeight(44f).row();
         } else body.add(key).row();
-        body.add("@mas-delivery-cert").wrap().left().row();
-        TextField certificate = new TextField(saved.certificate);
-        body.add(certificate).row();
+        TextField certificate = new TextField(fields.certificate);
+        body.collapser(section -> {
+            section.add("@mas-delivery-cert").growX().wrap().left().row();
+            section.add(certificate).growX();
+        }, false, () -> address.getText().trim().startsWith("https://")).row();
         body.button("@mas-delivery-connect", () -> {
             DeliveryConnection candidate = new DeliveryConnection();
             candidate.endpoint = address.getText().trim();
             candidate.key = key.getText().trim();
-            candidate.certificate = certificate.getText().trim();
+            candidate.certificate = candidate.endpoint.startsWith("https://") ? certificate.getText().trim() : "";
             int attempt = ++request;
             body.clearChildren();
             body.add("@mas-delivery-loading").wrap().row();
@@ -73,7 +89,7 @@ final class DeliverySettings extends BaseDialog {
                             : "endpoint".equals(error.getMessage()) ? "mas-delivery-endpoint" : "mas-delivery-unavailable";
                     Core.app.post(() -> {
                         if (isShown() && request == attempt) {
-                            form();
+                            form(candidate);
                             Vars.ui.showInfo(Core.bundle.get(message));
                         }
                     });
@@ -86,7 +102,8 @@ final class DeliverySettings extends BaseDialog {
         body.clearChildren();
         body.add(choices.isEmpty() ? "@mas-delivery-empty" : "@mas-delivery-choose").wrap().left().row();
         for (DeliveryConnection.Choice choice : choices) {
-            String label = caption(choice.folderLabel, choice.folder) + "\n" + caption(choice.name, shortId(choice.device));
+            String label = Core.bundle.format("mas-delivery-selected", caption(choice.folderLabel, choice.folder),
+                    caption(choice.name, shortId(choice.device)));
             body.button(label, () -> {
                 candidate.folder = choice.folder;
                 candidate.folderLabel = choice.folderLabel;

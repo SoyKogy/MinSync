@@ -1,6 +1,7 @@
 package mas;
 
 import android.content.ContentResolver;
+import android.content.Intent;
 import android.content.UriPermission;
 import android.database.Cursor;
 import android.net.Uri;
@@ -44,6 +45,20 @@ final class AndroidTreeSyncStore implements SyncStore {
 
     static java.io.File noBackupDirectory() {
         return ((AndroidApplication) Core.app).getNoBackupFilesDir();
+    }
+
+    static boolean openSyncthingFork() {
+        Intent launch = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        for (String app : new String[]{"com.github.catfriend1.syncthingfork", "com.github.catfriend1.syncthingandroid"}) {
+            try {
+                ((AndroidApplication) Core.app).startActivity(launch.setPackage(app));
+                return true;
+            } catch (android.content.ActivityNotFoundException | SecurityException unavailable) {
+                // The current and earlier releases use different application IDs.
+            }
+        }
+        return false;
     }
 
     static void enterApiKey(String title, arc.func.Cons<String> accepted) {

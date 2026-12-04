@@ -86,7 +86,7 @@ final class CampaignEntry {
                 leave.run();
                 openReview.run();
             }).minHeight(48f).row();
-            body.button("@mas-delivery-check", this::check).minHeight(48f).row();
+            body.button("@mas-retry", this::check).minHeight(48f).row();
             body.button("@mas-entry-continue", dialog::hide).minHeight(48f).row();
         }).grow();
         if (first) dialog.show();

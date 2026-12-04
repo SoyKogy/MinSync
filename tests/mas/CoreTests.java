@@ -163,6 +163,7 @@ class CoreTests {
         assertEquals("mas-error-space", MindustryAutomaticSync.failureKey(new IOException("No space left on device")));
         assertEquals("mas-error-space", MindustryAutomaticSync.failureKey(new IOException("ENOSPC")));
         assertEquals("mas-error-conflict", MindustryAutomaticSync.failureKey(new IOException("Sync conflict")));
+        assertEquals("mas-error-file-conflict", MindustryAutomaticSync.failureKey(new IOException("Syncthing conflict detected.")));
         assertEquals("mas-error-incompatible", MindustryAutomaticSync.failureKey(new IOException("Protocol version mismatch")));
         assertEquals("mas-error-checksum", MindustryAutomaticSync.failureKey(new IOException("Checksum mismatch")));
         assertEquals("mas-error-incomplete", MindustryAutomaticSync.failureKey(new IOException("Payload is incomplete")));

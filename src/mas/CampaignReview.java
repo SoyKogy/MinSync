@@ -144,8 +144,8 @@ final class CampaignReview {
                 // Saves from custom modes can lack readable metadata. Keep the identifying name.
             }
         }
-        if (changed.size > limit) names.append(" …");
-        return names.length() == 0 ? "—" : names.toString();
+        if (changed.size > limit) names.append(" ...");
+        return names.length() == 0 ? "-" : names.toString();
     }
 
     static boolean isSave(String name) {

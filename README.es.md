@@ -4,35 +4,106 @@
 
 Juega tu campaña de Mindustry en Windows o Android y llévala al otro dispositivo con Syncthing. Desde cualquiera puedes empezar la campaña, conservar tu progreso o elegir la otra copia.
 
-**MinSync 0.3.0-beta.4 · Versión objetivo del juego 159.7.** Instala la misma versión del juego, el mismo JAR del mod y los mismos mods de contenido en ambos equipos. Exporta una copia independiente de cada campaña antes de vincularlos.
-
-**Descarga la beta.4 desde GitHub Actions.** Inicia sesión en GitHub y abre la última compilación correcta de un envío a `main`. En **Artifacts**, descarga `MinSync-<commit>` y extrae `MinSync-0.3.0-beta.4.jar` del ZIP. Importa ese JAR en ambos dispositivos. [Abrir las compilaciones](https://github.com/SoyKogy/MinSync/actions/workflows/commitTest.yml?query=branch%3Amain+event%3Apush)
+**MinSync 0.3.0-beta.5 - Versión objetivo del juego 159.7.** Instala la misma versión del juego, el mismo JAR del mod y los mismos mods de contenido en ambos equipos. Exporta una copia independiente de cada campaña antes de vincularlos.
 
 ## Configuración inicial
 
-Si ya usas Syncthing, conserva tu instalación. Si es tu primera vez, instala la aplicación en los dos dispositivos. [Instalador para Windows](https://github.com/Bill-Stewart/SyncthingWindowsSetup/releases/latest) · [Syncthing-Fork para Android](https://github.com/researchxxl/syncthing-android/releases/latest)
+En la beta.5, abre **Ajustes > MinSync > Configurar desde cero** en Mindustry. Puedes seguir los seis pasos desde cualquiera de los dos dispositivos. Si Syncthing ya está instalado, abre la aplicación en ambos y continúa con el paso 2.
 
-1. En cada dispositivo, abre **Ajustes → Datos del juego → Exportar datos** en Mindustry.
-2. Si ya compartes una carpeta entre los dos dispositivos con Syncthing, úsala. Si empiezas de cero, vincula los dispositivos en Syncthing, comparte una carpeta desde cualquiera y acepta la invitación en el otro. Puedes elegir dónde guardarla en cada dispositivo. Espera a que indique **Al día**. [Guía de Syncthing](https://docs.syncthing.net/intro/getting-started.html#configuring)
-3. Instala el mismo JAR en ambos desde **Mods → Importar mod** y reinicia Mindustry por completo.
-4. En cada dispositivo, abre **Ajustes → MinSync → Vincular carpeta de Syncthing** y selecciona la carpeta compartida. En Android pulsa **Usar esta carpeta** y concede el acceso para que siga disponible al reiniciar. Si el selector solo muestra «Recientes», abre su menú y elige **Mostrar almacenamiento interno** cuando esté disponible. MinSync crea su subcarpeta y guarda los respaldos en el dispositivo. Al actualizar una instalación vinculada, conserva la carpeta y las opciones que ya tengas.
-5. En el dispositivo de origen, usa **Guardar y salir** dentro del sector. Tras la publicación puedes cerrar Mindustry. Deja que Syncthing transfiera los archivos y abre Mindustry en el otro equipo desde un arranque en frío. Comprueba el sector antes de continuar. En el candidato beta.5, **Carpeta vinculada aquí** indica que se configuró ese equipo. **Primer guardado recibido** aparece cuando el receptor ya comprobó una campaña. Si los dos tenían progreso, se abre **Comparar campañas** en el menú. Puedes elegir **Decidir después** y volver desde Ajustes. En **Opciones de sincronización** puedes cambiar la apertura automática por un aviso.
+### 1. Instalar Syncthing
+
+**En Windows:**
+
+1. Abre el instalador de Syncthing para Windows. Al terminar, abre la interfaz web de Syncthing. [Instalador de Windows](https://github.com/Bill-Stewart/SyncthingWindowsSetup/releases/latest)
+
+**En Android:**
+
+2. Instala y abre Syncthing-Fork. Inicia Syncthing y permite las notificaciones para recibir las invitaciones. [Syncthing-Fork](https://github.com/researchxxl/syncthing-android/releases/latest)
+
+### 2. Conectar los dispositivos
+
+**En Windows:**
+
+1. En la interfaz web, abre Acciones > Mostrar ID. Deja el código QR en pantalla.
+
+**En Android:**
+
+2. En Syncthing-Fork, abre Dispositivos y pulsa +. Escanea el QR del PC o escribe su ID.
+3. En Nombre del dispositivo, escribe "Mi PC" y confirma arriba a la derecha.
+
+**En Windows:**
+
+4. En la solicitud que aparece en Syncthing, pulsa Añadir dispositivo. Ponle un nombre reconocible al teléfono y pulsa Guardar. Espera a que aparezca conectado.
+
+### 3. Compartir una carpeta
+
+**En Windows:**
+
+1. Pulsa Añadir carpeta. En General, escribe "MinSync" en Etiqueta de la carpeta.
+2. Deja Grupo carpeta vacío y conserva el ID de la carpeta que generó Syncthing.
+3. En Ruta de la carpeta, escribe `~/MinSync` si es nueva o está vacía, o elige otra carpeta vacía para los envíos.
+4. Abre la pestaña Compartir. Activa la casilla junto al nombre que le diste al teléfono y pulsa Guardar.
+
+**En Android:**
+
+5. En la notificación de Syncthing-Fork que ofrece "MinSync", pulsa Aceptar.
+6. En Directorio, crea o elige una carpeta vacía llamada MinSync en Documentos del almacenamiento interno. Pulsa Usar esta carpeta y concede el acceso. De vuelta en Syncthing-Fork, conserva el ID de la invitación y confirma arriba a la derecha.
+
+### 4. Vincular la carpeta en Mindustry
+
+**En Windows:**
+
+1. Pulsa "Elegir esa carpeta" en esta guía, o "Ya comparto una carpeta" desde Ajustes > MinSync. Abre la ruta que pusiste en Syncthing y pulsa Usar esta carpeta.
+
+**En Android:**
+
+2. Pulsa "Elegir esa carpeta" en esta guía, o "Ya comparto una carpeta" desde Ajustes > MinSync. Abre la carpeta que aceptaste (por ejemplo, Documentos > MinSync), pulsa Usar esta carpeta y concede el acceso.
+
+Continúa cuando veas "Carpeta vinculada aquí" en ambos equipos.
+
+### 5. Enviar el primer guardado
+
+Elige como origen el equipo con la campaña que quieres enviar.
+
+**En Windows:**
+
+1. Si envías desde el PC, abre tu sector y pulsa Guardar y salir en el menú de pausa. Comprueba que MinSync indique que se publicó.
+
+**En Android:**
+
+2. Si envías desde el teléfono, abre tu sector y pulsa Guardar y salir en el menú de pausa. Comprueba que MinSync indique que se publicó.
+
+Deja Syncthing en marcha hasta que la carpeta figure como "Actualizado" en Windows y "Sincronizado" en Android.
+
+### 6. Comprobar la recepción
+
+**En Windows:**
+
+1. Si recibes en el PC, cierra Mindustry y vuelve a abrirlo. En Ajustes > MinSync, busca "Primer guardado recibido".
+
+**En Android:**
+
+2. Si recibes en el teléfono, cierra Mindustry por completo y vuelve a abrirlo. En Ajustes > MinSync, busca "Primer guardado recibido".
+
+Si aparece "Comparar campañas", revisa ambas copias o pulsa "Decidir después". Tras recibir la campaña, abre el sector para comprobar tu progreso.
+
+Si aparece un error o necesitas los pasos manuales para instalar el mod, consulta la [guía de solución de problemas e instalación](docs/TROUBLESHOOTING.es.md).
 
 ## Cambiar de dispositivo
 
-En beta.5, configura **Ajustes → MinSync → Verificar la entrega** en ambos equipos. Elige la carpeta compartida y el otro dispositivo. Con la exportación activada, el receptor puede enviar la confirmación al abrir Mindustry y comprobar el guardado exacto. En **Opciones de sincronización** puedes activar un aviso breve por cada guardado recibido.
+En beta.5, configura **Ajustes > MinSync > Configurar confirmación de entrega** en ambos equipos. Elige la carpeta compartida y el otro dispositivo. Con la exportación activada, el receptor puede enviar la confirmación al abrir Mindustry y comprobar el guardado exacto. En **Opciones de sincronización** puedes activar un aviso breve por cada guardado recibido.
 
-**Guarda y cierra → espera a Syncthing → abre el otro dispositivo.** Comprueba **Ajustes → MinSync** antes de entrar en un sector. En Android, cierra el juego por completo al cambiar de dispositivo. Si reanudas una sesión en segundo plano, seguirás con la campaña que estaba cargada en memoria.
+**Guarda y cierra > espera a Syncthing > abre el otro dispositivo.** Comprueba **Ajustes > MinSync** antes de entrar en un sector. En Android, cierra el juego por completo al cambiar de dispositivo. Si reanudas una sesión en segundo plano, seguirás con la campaña que estaba cargada en memoria.
 
 ## Cuando las dos campañas han cambiado
 
-Cuando MinSync detecte dos campañas distintas, abre **Ajustes → MinSync → Comparar campañas** desde el menú principal. Si acabas de recibir la otra copia, pulsa **Comprobar importación pendiente**. Compara los desbloqueos exclusivos de cada campaña, los sectores que difieren y, cuando estén disponibles, la oleada y el tiempo jugado. El resumen muestra hasta cinco diferencias de cada tipo. Puedes desplegar la lista de cada campaña o elegir en **Opciones de sincronización** que siempre se abra completa.
+Cuando MinSync detecte dos campañas distintas, abre **Ajustes > MinSync > Comparar campañas** desde el menú principal. Si acabas de recibir la otra copia, pulsa **Comprobar importación pendiente**. Compara los desbloqueos exclusivos de cada campaña, los sectores que difieren y, cuando estén disponibles, la oleada y el tiempo jugado. El resumen muestra hasta cinco diferencias de cada tipo. Puedes desplegar la lista de cada campaña o elegir en **Opciones de sincronización** que siempre se abra completa.
 
 | Tu elección | Qué ocurre |
 | --- | --- |
-| **Conservar este dispositivo** | Continúas con la campaña del equipo que tienes a mano. |
-| **Usar partida remota** | Continúas con la copia completa que ya entregó Syncthing. |
-| **Cancelar** | Cierras la comparación y ambas campañas siguen disponibles. |
+| **Conservar la campaña del PC** | Eliges el progreso del PC para ambos equipos. |
+| **Conservar la campaña de Android** | Eliges el progreso del teléfono para ambos equipos. |
+| **Decidir después** | Cierras la comparación y ambas campañas siguen disponibles. |
 
 Confirma la campaña por su nombre y reinicia por completo **este dispositivo**. Primero se respaldan ambas copias. Puedes jugar sin conexión con la campaña elegida, también desde Android aunque estés lejos del PC. Solo podrás comparar una copia remota cuando haya llegado completa.
 
@@ -40,18 +111,11 @@ Al reconectar, espera a que Syncthing termine, reinicia el otro dispositivo, dej
 
 ## Si se detiene la sincronización
 
-| Estado | Qué hacer |
-| --- | --- |
-| Paquete incompleto o error de integridad | Espera a Syncthing en ambos equipos. Comprueba la importación desde los ajustes y reinicia por completo cuando esté lista. |
-| Syncthing indica un error de `chmod` en Android | Activa **Ignorar permisos** para esa carpeta en Syncthing y espera a que indique **Al día**. |
-| Versión incompatible | Compara las versiones del juego y del mod en ambos equipos, incluida la versión que creó el paquete pendiente. Actualizar el juego no convierte un paquete anterior. |
-| Error de permisos, respaldo o espacio | Vuelve a seleccionar las carpetas originales, concede acceso de escritura o libera espacio. Comprueba la importación antes de continuar. |
-| Falta un respaldo de una elección | Si aparece **Volver a comparar**, la elección sigue pendiente. Puedes descartarla, revisar ambas campañas y confirmar de nuevo para crear respaldos válidos. |
-| Archivo en conflicto de Syncthing o identidad inesperada | Conserva la carpeta compartida y las dos campañas. Resuelve el problema de almacenamiento o identidad antes de reintentar. Solo se ofrecen para comparar copias verificadas. |
+[Busca el aviso que aparece en tu dispositivo y qué hacer en cada caso.](docs/TROUBLESHOOTING.es.md#si-se-detiene-la-sincronización)
 
 ## Respaldos y restauración
 
-Abre **Ajustes → MinSync → Respaldos de campaña** y selecciona una copia para exportar su ZIP. La carpeta local guarda hasta **10** ZIP previos a una importación en `AutoSync/`, **5** importaciones fallidas en `FailedImports/` y **5** registros de conflicto en `Conflicts/` con las copias de PC y Android. Para restaurar una campaña, cierra ambos juegos, respalda tu progreso actual, desactiva temporalmente la sincronización automática y usa **Ajustes → Datos del juego → Importar datos** con el ZIP elegido. Para restaurar, usa el ZIP exportado desde beta.4 o posterior. La sincronización queda en pausa. Comprueba tus sectores y vuelve a vincular la carpeta original cuando quieras continuar.
+Abre **Ajustes > MinSync > Respaldos de campaña** y selecciona una copia para exportar su ZIP. La carpeta local guarda hasta **10** ZIP previos a una importación en `AutoSync/`, **5** importaciones fallidas en `FailedImports/` y **5** registros de conflicto en `Conflicts/` con las copias de PC y Android. Para restaurar una campaña, cierra ambos juegos, respalda tu progreso actual, desactiva temporalmente la sincronización automática y usa **Ajustes > Datos del juego > Importar datos** con el ZIP elegido. Para restaurar, usa el ZIP exportado desde beta.4 o posterior. La sincronización queda en pausa. Comprueba tus sectores y vuelve a vincular la carpeta original cuando quieras continuar.
 
 Si pierdes un equipo, puedes exportar las copias que ya estén en el dispositivo disponible aunque el otro siga desconectado. Los respaldos de ambas ramas permanecen en su carpeta después de restaurar una de ellas. Si usabas una carpeta de respaldos personalizada, vuelve a seleccionarla en **Opciones de sincronización** para ver esas copias.
 
