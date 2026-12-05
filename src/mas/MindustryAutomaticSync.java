@@ -52,10 +52,10 @@ public class MindustryAutomaticSync extends Mod {
                 messageKey = "mas-import-deferred";
                 setStatus("mas-status-restart-required");
             } else if (coordinator.importIfNeeded()) {
-                messageKey = coordinator.completedDecision == null ? "mas-successful-import"
-                        : "queued".equals(coordinator.completedDecision) ? "mas-decision-queued"
-                        : coordinator.completedDecision.startsWith("offer-") ? "mas-await-peer" : "mas-resolved";
-                setStatus(coordinator.completedDecision == null ? "mas-status-imported" : messageKey);
+                if (coordinator.startupDecision == null) {
+                    messageKey = "mas-successful-import";
+                    setStatus("mas-status-imported");
+                }
             } else {
                 setStatus(Core.settings.getBool("mas-enable-import") ? "mas-status-up-to-date" : "mas-status-import-disabled");
             }
@@ -63,6 +63,8 @@ public class MindustryAutomaticSync extends Mod {
             if ("mas-await-peer".equals(failureKey(e))) setStatus("mas-await-peer");
             else messageKey = recordFailure("import", e);
         }
+        SyncCoordinator.DecisionNotice decision = coordinator == null ? null : coordinator.startupDecision;
+        if (decision != null && messageKey == null) setStatus("mas-choice-" + decision.phase);
         if (coordinator != null && coordinator.hasReceivedCampaign()) Core.settings.put("mas-first-received", true);
 
         Events.on(EventType.SaveWriteEvent.class, e -> {
@@ -102,7 +104,14 @@ public class MindustryAutomaticSync extends Mod {
                     new CampaignEntry(coordinator, this::openReview).check();
             }));
             arc.util.Timer.schedule(this::refreshDelivery, 0f, 15f);
-            if (messageKey != null) {
+            if (decision != null && messageKey == null) {
+                String id = decision.generation + "/" + decision.phase;
+                if (!id.equals(Core.settings.getString("mas-choice-last-notice", ""))) {
+                    showDecision(decision);
+                    Core.settings.put("mas-choice-last-notice", id);
+                    Core.settings.forceSave();
+                }
+            } else if (messageKey != null) {
                 String text = "mas-successful-import".equals(messageKey)
                         ? Core.bundle.format(messageKey, Vars.android ? "PC" : "Android") : Core.bundle.get(messageKey);
                 if (messageDetail != null) text += "\n" + messageDetail;
@@ -110,6 +119,31 @@ public class MindustryAutomaticSync extends Mod {
                 else Vars.ui.showInfo(text);
             }
         });
+    }
+
+    private static String decisionSteps(SyncCoordinator.DecisionNotice decision) {
+        return Core.bundle.format("mas-choice-" + decision.phase, Vars.android ? "Android" : "PC", Vars.android ? "PC" : "Android");
+    }
+
+    static String statusText(SyncCoordinator coordinator, String key) {
+        SyncCoordinator.DecisionNotice notice = coordinator == null ? null : coordinator.startupDecision;
+        if (notice != null && (key.equals("mas-choice-" + notice.phase)
+                || ("mas-await-peer".equals(key) && "offer".equals(notice.phase))))
+            return Core.bundle.get("mas-choice-from-" + notice.source) + "\n" + decisionSteps(notice);
+        return Core.bundle.get(key, Core.bundle.get("mas-status-idle"));
+    }
+
+    private void showDecision(SyncCoordinator.DecisionNotice decision) {
+        BaseDialog dialog = new BaseDialog("@mas-choice-title");
+        dialog.cont.background(mindustry.ui.Styles.black);
+        dialog.cont.pane(body -> {
+            body.defaults().width(Math.min(510f, Core.graphics.getWidth() / arc.scene.ui.layout.Scl.scl() * 0.84f)).left().pad(6f);
+            deviceHeading(body, decision.source, "@mas-choice-from-" + decision.source);
+            body.add(decisionSteps(decision)).wrap().row();
+        }).grow().get().setScrollingDisabled(true, false);
+        dialog.buttons.button("@ok", Icon.okSmall, dialog::hide).minWidth(130f).minHeight(48f);
+        dialog.addCloseListener();
+        dialog.show();
     }
 
     private void finishExitSave(SaveSlot slot, SaveMeta before) {
@@ -404,7 +438,7 @@ public class MindustryAutomaticSync extends Mod {
         } catch (Throwable error) {
             String key = recordFailure("retry", error);
             if ("mas-review-needed".equals(key)) reviewNotice();
-            else ui.showInfo(Core.bundle.get(key));
+            else ui.showInfo(statusText(coordinator, key));
         }
     }
 
@@ -437,7 +471,7 @@ public class MindustryAutomaticSync extends Mod {
                 panel.add(Core.settings.getBool("mas-first-received", false) ? "@mas-first-received" : "@mas-first-waiting").wrap().row();
             }
             panel.add(showStatus ? "@mas-status-title" : "@mas-setup").color(mindustry.graphics.Pal.accent).padTop(6f).row();
-            panel.add(showStatus ? Core.bundle.get(statusKey, Core.bundle.get("mas-status-idle")) : Core.bundle.get("mas-setup-help"))
+            panel.add(showStatus ? statusText(coordinator, statusKey) : Core.bundle.get("mas-setup-help"))
                     .wrap().color(arc.graphics.Color.lightGray).padTop(6f).row();
         }).row();
         if (!linked) {
@@ -502,7 +536,7 @@ public class MindustryAutomaticSync extends Mod {
             } catch (Throwable error) {
                 String key = recordFailure("connect", error);
                 if ("mas-review-needed".equals(key)) reviewNotice();
-                else ui.showInfo(Core.bundle.get(key));
+                else ui.showInfo(statusText(coordinator, key));
             }
             buildSettings(table);
         });
@@ -748,7 +782,7 @@ public class MindustryAutomaticSync extends Mod {
             try {
                 coordinator.confirm(review, choice);
                 setStatus("mas-decision-staged");
-                ui.showInfo(Core.bundle.get("mas-decision-staged"));
+                ui.showInfo(Core.bundle.get("mas-choice-from-" + choice) + "\n\n" + Core.bundle.get("mas-decision-staged"));
             } catch (Throwable error) {
                 ui.showInfo(Core.bundle.get(recordFailure("decision", error)));
             }

@@ -158,7 +158,10 @@ class ConflictTests {
         device.confirm(comparison, winner);
         assertEquals(initiator, campaign().readString());
         assertThrows(IOException.class, () -> open(initiator).confirm(comparison, winner));
-        assertTrue(open(initiator).importIfNeeded());
+        device = open(initiator);
+        assertTrue(device.importIfNeeded());
+        assertEquals(winner, device.startupDecision.source);
+        assertEquals("offer", device.startupDecision.phase);
         assertEquals(winner, campaign().readString());
         assertEquals(3, root.child(initiator + "/backup/Conflicts").list().length);
         device = open(initiator);
@@ -167,12 +170,25 @@ class ConflictTests {
         assertNull(device.exportIfEnabled());
 
         deliver(initiator, peer);
-        assertTrue(open(peer).importIfNeeded());
+        device = open(peer);
+        assertTrue(device.importIfNeeded());
+        assertEquals(winner, device.startupDecision.source);
+        assertEquals("accept", device.startupDecision.phase);
+        root.child(peer + "/shared/" + initiator + "/received.txt").writeString("old receipt", false);
+        assertFalse(device.importIfNeeded());
+        assertEquals("accept", device.startupDecision.phase);
         assertEquals(winner, campaign().readString());
         deliver(peer, initiator);
         device = open(initiator);
         assertTrue(device.importIfNeeded());
         assertEquals("continued-offline", campaign().readString());
+        assertEquals(winner, device.startupDecision.source);
+        assertEquals("done", device.startupDecision.phase);
+        deliver(initiator, peer);
+        device = open(peer);
+        assertFalse(device.importIfNeeded());
+        assertEquals("done", device.startupDecision.phase);
+        device = open(initiator);
         assertFalse(device.importIfNeeded());
         assertNotNull(device.exportIfEnabled());
         deliver(initiator, peer);
@@ -201,6 +217,28 @@ class ConflictTests {
         deliver("pc", "android");
         assertTrue(open("android").importIfNeeded());
         assertEquals("pc", campaign().readString());
+    }
+
+    @Test void disabledConfirmationStaysPendingUntilTheExactReceiptIsWritten() throws Exception {
+        SyncCoordinator pc = open("pc");
+        pc.confirm(pc.review(), "android");
+        assertTrue(pc.importIfNeeded());
+        deliver("pc", "android");
+        SyncCoordinator android = open("android");
+        Core.settings.put("mas-enable-export", false);
+        assertTrue(android.importIfNeeded());
+        assertEquals("queued-accept", android.startupDecision.phase);
+        Core.settings.put("mas-enable-export", true);
+        assertTrue(android.importIfNeeded());
+        deliver("android", "pc");
+        pc = open("pc");
+        Core.settings.put("mas-enable-export", false);
+        assertTrue(pc.importIfNeeded());
+        assertEquals("android", pc.startupDecision.source);
+        assertEquals("send-receipt", pc.startupDecision.phase);
+        Core.settings.put("mas-enable-export", true);
+        assertFalse(pc.importIfNeeded());
+        assertEquals("done", pc.startupDecision.phase);
     }
 
     @Test void cancelAndStaleReviewPreserveBothBranches() throws Exception {
@@ -273,6 +311,8 @@ class ConflictTests {
         Core.settings.put("mas-enable-export", false);
         assertTrue(android.campaignNeedsCheck());
         assertTrue(android.importIfNeeded());
+        assertEquals("queued-offer", android.startupDecision.phase);
+        assertEquals("pc", android.startupDecision.source);
         assertEquals("pc", campaign().readString());
         assertFalse(android.campaignNeedsCheck());
         assertFalse(root.child("android/shared/android/slot-b.json").exists());

@@ -74,7 +74,7 @@ final class CampaignEntry {
         dialog.cont.clearChildren();
         dialog.cont.pane(body -> {
             body.defaults().width(Math.min(420f, Core.graphics.getWidth() / arc.scene.ui.layout.Scl.scl() * 0.8f)).pad(5f);
-            body.add("@" + key).wrap().left().row();
+            body.add(MindustryAutomaticSync.statusText(coordinator, key)).wrap().left().row();
             if ("mas-entry-checking".equals(key)) return;
             String prior = Core.settings.getString("mas-status-key", "");
             if ("mas-status-ready-restart".equals(key) && ("mas-error-backup".equals(prior) || "mas-error-space".equals(prior)))

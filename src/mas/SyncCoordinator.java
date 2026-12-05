@@ -28,7 +28,21 @@ final class SyncCoordinator {
     private SyncState state;
     volatile DeliveryPublication exitPublication;
     private SyncManifest verifiedAtStartup;
-    String completedDecision;
+    static final class DecisionNotice {
+        final String source, phase, generation;
+
+        DecisionNotice(String source, String phase, String generation) {
+            this.source = source;
+            this.phase = phase;
+            this.generation = generation;
+        }
+    }
+
+    DecisionNotice startupDecision;
+
+    private void describeDecision(SyncManifest manifest, String phase) {
+        startupDecision = new DecisionNotice(manifest.decision.endsWith("-pc") ? "pc" : "android", phase, manifest.generationId);
+    }
 
     SyncCoordinator() throws IOException {
         this(Vars.android ? "android" : "pc");
@@ -60,6 +74,7 @@ final class SyncCoordinator {
 
     synchronized boolean importIfNeeded() throws IOException {
         verifiedAtStartup = null;
+        startupDecision = null;
         return importIfNeeded(true);
     }
 
@@ -101,7 +116,16 @@ final class SyncCoordinator {
             }
             rememberRemote(manifest);
             if (apply && !Vars.clientLoaded) verifiedAtStartup = manifest;
-            if (apply && manifest.decision.startsWith("accept-")) acknowledge(sync, manifest);
+            if (apply && manifest.decision.startsWith("accept-")) {
+                acknowledge(sync, manifest);
+                if (state.latestExportGeneration.isEmpty()) describeReceipt(sync, manifest, role);
+            } else if (apply && manifest.decision.startsWith("offer-") && !state.latestExportGeneration.isEmpty()) {
+                ManifestSlot own = latestManifest(sync, role);
+                if (own != null && own.manifest.generationId.equals(state.latestExportGeneration)
+                        && own.manifest.baseGenerationId.equals(manifest.generationId)
+                        && own.manifest.decision.equals(manifest.decision.replace("offer-", "accept-")))
+                    describeReceipt(sync, own.manifest, remoteRole);
+            }
             return false;
         }
         if (manifest.producerId.equals(state.deviceId)) throw new IOException("Sync conflict: the remote revision was produced by this device.");
@@ -138,8 +162,10 @@ final class SyncCoordinator {
                 && manifest.sha256.equals(own.manifest.decision.equals("offer-" + role) ? own.manifest.sha256 : own.manifest.peerHash)
                 && !state.selectedProgress.isEmpty();
         if (ownOffer && own.manifest.otherParent.equals(manifest.generationId)
-                && own.manifest.peerHash.equals(manifest.sha256))
+                && own.manifest.peerHash.equals(manifest.sha256)) {
+            if (apply) describeDecision(own.manifest, "offer");
             throw new IOException("Awaiting peer decision.");
+        }
         boolean existingCampaign = state.producerSequence == 0 && SyncManifest.genesis.equals(state.appliedGeneration)
                 && CampaignReview.local().hasInitialProgress();
         if ((localProgressChanged() && !matchingAcceptance) || existingCampaign || peerOffer
@@ -177,7 +203,7 @@ final class SyncCoordinator {
             state = targetState;
             acknowledge(sync, manifest);
             incoming.delete();
-            completedDecision = manifest.decision;
+            describeReceipt(sync, manifest, role);
             return true;
         }
         try {
@@ -461,7 +487,7 @@ final class SyncCoordinator {
         ManifestSlot own = latestManifest(sync, role);
         if (own != null && state.decisionApplied && equivalentRevision(record, own.manifest)) {
             copyAndValidatePayload(sync, own, "decision-published.zip");
-            if (apply) finishPublication(record, slot);
+            if (apply) finishPublication(sync, record, slot);
             return true;
         }
         if (own != null && (!own.manifest.producerId.equals(state.deviceId)
@@ -519,23 +545,33 @@ final class SyncCoordinator {
             state = target;
         }
         if (!Core.settings.getBool("mas-enable-export")) {
-            completedDecision = "queued";
+            describeDecision(record, record.decision.startsWith("offer-") ? "queued-offer" : "queued-accept");
             return true;
         }
         publishFile(sync, role + "/" + record.payloadName, selected, "application/zip",
                 new Hashing.Result(record.payloadSize, record.sha256));
         writeManifest(sync, role + "/slot-" + slot + ".json", record);
-        finishPublication(record, slot);
+        finishPublication(sync, record, slot);
         return true;
     }
 
-    private void finishPublication(SyncManifest record, String slot) throws IOException {
+    private void finishPublication(SyncStore sync, SyncManifest record, String slot) throws IOException {
         SyncState target = state.copy();
         recordPublication(target, record, slot);
         clearDecision(target);
         target.save();
         state = target;
-        completedDecision = record.decision;
+        if (record.decision.startsWith("offer-")) describeDecision(record, "offer");
+        else describeReceipt(sync, record, remoteRole);
+    }
+
+    private void describeReceipt(SyncStore sync, SyncManifest accepted, String writer) {
+        String path = writer + "/received.txt";
+        boolean confirmed = false;
+        try {
+            confirmed = sync.exists(path) && accepted.generationId.equals(sync.readString(path));
+        } catch (IOException | SecurityException unavailable) { /* Show only what this device can verify. */ }
+        describeDecision(accepted, confirmed ? "done" : writer.equals(role) ? "send-receipt" : "accept");
     }
 
     private void acknowledge(SyncStore sync, SyncManifest accepted) throws IOException {

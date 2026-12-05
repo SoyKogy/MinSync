@@ -4,6 +4,8 @@ All notable changes to this independent fork are documented here. The format fol
 
 ## [Unreleased]
 
+- After a campaign choice, startup notices name the original PC or Android campaign and tell you which device still needs to open the game. Once both have confirmed the choice, MinSync shows a completion notice.
+
 - The guide now explains where to save the campaign and where to continue, with a Finish action. Sync options include hover and touch help. Campaign comparison uses a scrollable two-column table, and Save and Quit distinguishes a campaign ready to sync from one the other device has received.
 
 - The Windows folder picker accepts pasted paths. Both devices show the selected folder in a confirmation panel. Setup instructions keep wrapped lines aligned with their step, and settings give pending campaign decisions priority.

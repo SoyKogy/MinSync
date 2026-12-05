@@ -71,7 +71,7 @@ final class ResumeCampaign implements ApplicationListener {
         dialog.cont.clearChildren();
         dialog.cont.pane(body -> {
             body.defaults().width(Math.min(420f, Core.graphics.getWidth() / arc.scene.ui.layout.Scl.scl() * 0.8f)).pad(5f);
-            body.add("@" + key).wrap().left().row();
+            body.add(MindustryAutomaticSync.statusText(coordinator, key)).wrap().left().row();
             if ("mas-entry-checking".equals(key)) return;
             body.add("@mas-entry-local-risk").wrap().left().row();
             boolean active = Vars.state.isCampaign() && Vars.state.isGame();
