@@ -17,6 +17,8 @@ final class SetupGuide extends BaseDialog {
     private static final String androidDownload = "https://github.com/researchxxl/syncthing-android/releases/latest";
     private static final String windowsDownload = "https://github.com/Bill-Stewart/SyncthingWindowsSetup/releases/latest";
     private final Table body = new Table();
+    private final Table receipt = new Table();
+    private String shownLocation = "";
     private final Cell<Label> heading;
     private final ScrollPane instructions;
     private final Runnable chooseFolder;
@@ -26,9 +28,11 @@ final class SetupGuide extends BaseDialog {
     SetupGuide(Runnable chooseFolder) {
         super("@mas-guide");
         this.chooseFolder = chooseFolder;
+        cont.background(mindustry.ui.Styles.black);
         heading = cont.label(() -> (step + 1) + "/" + pages.length + " - " + Core.bundle.get("mas-guide-stage-" + pages[step]))
                 .color(mindustry.graphics.Pal.accent).wrap().pad(5f);
         cont.row();
+        receipt.update(this::updateReceipt);
         instructions = cont.pane(body).grow().get();
         instructions.setScrollingDisabled(true, false);
         buttons.button("@back", () -> page(step - 1)).disabled(b -> step == 0).minHeight(48f);
@@ -52,8 +56,17 @@ final class SetupGuide extends BaseDialog {
         Core.settings.put("mas-guide-step", checkpoints[step]);
         Core.settings.forceSave();
         render();
+        updateReceipt();
         instructions.setScrollY(0);
         instructions.updateVisualScroll();
+    }
+
+    private void updateReceipt() {
+        String location = step == link ? Core.settings.getString("mas-sync-location", "") : "";
+        if (shownLocation.equals(location)) return;
+        shownLocation = location;
+        receipt.clearChildren();
+        if (!location.isEmpty()) MindustryAutomaticSync.folderReceipt(receipt, location);
     }
 
     private void open(String url) {
@@ -92,6 +105,7 @@ final class SetupGuide extends BaseDialog {
         float width = Math.min(680f, Core.graphics.getWidth() / Scl.scl() * 0.82f);
         heading.width(width);
         body.defaults().width(width).pad(4f);
+        if (step == link) body.add(receipt).pad(0f).row();
         item = 0;
         String name = pages[step];
         String platform = Vars.android ? "android" : "pc";
@@ -115,22 +129,28 @@ final class SetupGuide extends BaseDialog {
         }
         switch (name) {
             case "pair" -> section("pc", "pair-finish");
-            case "link" -> {
-                note("link-check");
-                body.label(() -> linked() ? Core.bundle.get("mas-folder-linked") : "").wrap().left().row();
-            }
+            case "link" -> actions("link-check");
             case "send" -> {
-                note("wait");
+                actions("wait");
                 guideButton("open-" + platform, this::openSyncthing);
             }
-            case "receive" -> note("finish");
+            case "receive" -> actions("finish");
         }
     }
 
     private void section(String platform, String key) {
         MindustryAutomaticSync.deviceHeading(body, platform, "@mas-guide-" + platform);
-        for (String line : Core.bundle.get("mas-guide-" + key).split("\n"))
-            body.add((step + 1) + "." + (++item) + "  " + line).wrap().left().row();
+        actions(key);
+    }
+
+    private void actions(String key) {
+        for (String line : Core.bundle.get("mas-guide-" + key).split("\n")) {
+            String number = (step + 1) + "." + (++item);
+            body.table(row -> {
+                row.add(number).color(arc.graphics.Color.lightGray).minWidth(36f).top().left().padRight(6f);
+                row.add(line).wrap().growX().left();
+            }).row();
+        }
     }
 
     private void note(String key) {

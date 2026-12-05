@@ -7,6 +7,7 @@ import android.provider.DocumentsContract;
 import arc.Core;
 import arc.backend.android.AndroidApplication;
 import arc.func.Cons;
+import arc.scene.ui.TextField;
 import mindustry.Vars;
 import mindustry.ui.dialogs.BaseDialog;
 import arc.scene.ui.layout.Table;
@@ -52,31 +53,71 @@ public class FileManager {
 
     private static final class DesktopFolders extends BaseDialog {
         private final Table folders = new Table();
+        private final TextField path = new TextField();
         private File current;
 
         DesktopFolders(String title, Cons<String> selected) {
             super(title);
-            cont.label(() -> current == null ? Core.bundle.get("mas-drives") : current.getAbsolutePath())
-                    .wrap().growX().pad(8).row();
+            cont.background(mindustry.ui.Styles.black);
+            path.setOnlyFontChars(false);
+            path.setMessageText(Core.bundle.get("mas-folder-path"));
+            cont.add("@mas-folder-path").color(mindustry.graphics.Pal.accent).left().padBottom(4f).row();
+            cont.table(bar -> {
+                bar.add(path).growX().minWidth(100f);
+                bar.button("@mas-paste-path", mindustry.gen.Icon.paste, () -> {
+                    String clipboard = Core.app.getClipboardText();
+                    if (clipboard != null && !clipboard.trim().isEmpty()) {
+                        path.setText(clipboard.trim());
+                        path.setCursorPosition(path.getText().length());
+                    }
+                }).padLeft(4f);
+                bar.button("@mas-open-path", () -> openPath()).padLeft(4f);
+            }).growX().row();
+            path.setTextFieldListener((field, character) -> { if (character == '\r' || character == '\n') openPath(); });
             cont.button("@mas-parent", () -> list(current.getParentFile())).disabled(b -> current == null).growX().row();
             cont.pane(folders).grow().row();
             buttons.button("@cancel", this::hide);
             buttons.button("@mas-use-folder", () -> {
+                if (!openPath()) return;
+                if (current.getParentFile() == null) {
+                    Vars.ui.showInfo("@mas-choose-subfolder");
+                    return;
+                }
                 hide();
                 selected.get(current.getAbsolutePath());
-            }).disabled(b -> current == null || current.getParentFile() == null);
+            }).disabled(b -> path.getText().trim().isEmpty());
             addCloseListener();
             File home = new File(System.getProperty("user.home"));
             list(home.isDirectory() && home.canRead() ? home : null);
         }
 
-        private void list(File directory) {
+        private boolean openPath() {
+            String value = path.getText().trim();
+            if (value.length() >= 2 && value.startsWith("\"") && value.endsWith("\""))
+                value = value.substring(1, value.length() - 1);
+            if (value.equals("~") || value.startsWith("~/") || value.startsWith("~\\"))
+                value = System.getProperty("user.home") + value.substring(1);
+            File target = new File(value);
+            if (!target.isAbsolute() || !target.isDirectory()) {
+                Vars.ui.showInfo("@mas-invalid-folder-path");
+                return false;
+            }
+            try {
+                return list(target.getCanonicalFile());
+            } catch (java.io.IOException invalid) {
+                Vars.ui.showInfo("@mas-invalid-folder-path");
+                return false;
+            }
+        }
+
+        private boolean list(File directory) {
             File[] children = directory == null ? File.listRoots() : directory.listFiles(f -> f.isDirectory() && !f.isHidden());
             if (children == null) {
                 Vars.ui.showInfo("@mas-insufficient-permissions");
-                return;
+                return false;
             }
             current = directory;
+            path.setText(directory == null ? "" : directory.getAbsolutePath());
             Arrays.sort(children, (a, b) -> a.getPath().compareToIgnoreCase(b.getPath()));
             folders.clearChildren();
             folders.top().left();
@@ -85,6 +126,7 @@ public class FileManager {
                 folders.button(label.replace("[", "[["), mindustry.gen.Icon.folder, () -> list(child))
                         .growX().minHeight(46).row();
             }
+            return true;
         }
     }
 }

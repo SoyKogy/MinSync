@@ -87,6 +87,27 @@ final class AndroidTreeSyncStore implements SyncStore {
         }
     }
 
+    static String folderCaption(String location) {
+        try {
+            Uri tree = Uri.parse(location);
+            String id = DocumentsContract.getTreeDocumentId(tree);
+            if ("com.android.externalstorage.documents".equals(tree.getAuthority())) {
+                int volume = id.indexOf(':');
+                if (volume >= 0 && volume + 1 < id.length())
+                    return id.startsWith("primary:") ? id.substring(volume + 1) : id.substring(0, volume + 1) + "/" + id.substring(volume + 1);
+            }
+            Uri root = DocumentsContract.buildDocumentUriUsingTree(tree, id);
+            ContentResolver resolver = ((AndroidApplication)Core.app).getContentResolver();
+            try (Cursor rows = resolver.query(root, new String[]{DocumentsContract.Document.COLUMN_DISPLAY_NAME}, null, null, null)) {
+                if (rows != null && rows.moveToFirst() && !rows.isNull(0)) {
+                    String name = rows.getString(0);
+                    if (!name.trim().isEmpty()) return name;
+                }
+            }
+        } catch (RuntimeException unavailable) { /* Some providers cannot supply a display name. */ }
+        return Core.bundle.get("mas-folder-name-unavailable");
+    }
+
     static boolean overlaps(String first, String second) throws IOException {
         String a = identity(first);
         String b = identity(second);

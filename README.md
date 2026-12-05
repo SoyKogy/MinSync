@@ -53,7 +53,7 @@ In beta.5, open **Settings > MinSync > Set up from scratch** in Mindustry. You c
 
 **On Windows:**
 
-1. Click "Choose that folder" in this guide, or "I already share a folder" under Settings > MinSync. Open the path you entered in Syncthing and click Use this folder.
+1. Click "Choose that folder" in this guide, or "I already share a folder" under Settings > MinSync. Paste the Syncthing folder path or browse to it. Click Use this folder and check the path next to the check mark.
 
 **On Android:**
 

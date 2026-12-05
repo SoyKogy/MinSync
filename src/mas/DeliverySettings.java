@@ -15,6 +15,7 @@ final class DeliverySettings extends BaseDialog {
 
     DeliverySettings() {
         super("@mas-delivery");
+        cont.background(mindustry.ui.Styles.black);
         cont.pane(body).grow();
         body.defaults().width(Math.min(430f, Core.graphics.getWidth() / Scl.scl() * 0.82f)).pad(4f);
         buttons.button("@close", this::hide).minWidth(130f).minHeight(48f);
@@ -43,7 +44,7 @@ final class DeliverySettings extends BaseDialog {
             disconnectButton();
         }
         DeliveryConnection fields = draft == null ? saved : draft;
-        body.add("@mas-delivery-help").wrap().left().row();
+        body.add("@mas-delivery-help").color(arc.graphics.Color.lightGray).wrap().left().padBottom(10f).row();
         body.add("@mas-delivery-url").wrap().left().row();
         TextField address = new TextField(fields.endpoint);
         body.add(address).row();
@@ -56,7 +57,6 @@ final class DeliverySettings extends BaseDialog {
             } catch (java.io.IOException invalid) { Vars.ui.showInfo("@mas-delivery-endpoint"); }
         }).minHeight(44f).row();
         body.add("@mas-delivery-key-help").wrap().left().row();
-        body.add("@mas-delivery-key").left().row();
         TextField key = new TextField(fields.key);
         key.setPasswordMode(true);
         key.setPasswordCharacter('*');

@@ -186,6 +186,7 @@ public class MindustryAutomaticSync extends Mod {
             return;
         }
         BaseDialog dialog = new BaseDialog("MinSync");
+        dialog.cont.background(mindustry.ui.Styles.black);
         boolean failed = !result.equals("mas-exit-published") && !result.equals("mas-exit-held")
                 && !result.equals("mas-save-export-disabled");
         String message = "mas-error-permission".equals(result) ? Core.bundle.get("mas-exit-permission")
@@ -409,6 +410,7 @@ public class MindustryAutomaticSync extends Mod {
 
     public void buildSettings(SettingsMenuDialog.SettingsTable table) {
         table.clearChildren();
+        table.background(mindustry.ui.Styles.black);
         int width = Core.graphics.getWidth();
         String statusKey = Core.settings.getString("mas-status-key", "mas-status-idle");
         table.update(() -> {
@@ -421,12 +423,11 @@ public class MindustryAutomaticSync extends Mod {
         table.table(mindustry.ui.Styles.black8, panel -> {
             panel.margin(12f);
             panel.defaults().growX().left();
-            panel.add("MinSync").color(mindustry.graphics.Pal.accent).row();
             if (linked) {
-                panel.add("@mas-folder-linked").wrap().row();
+                folderReceipt(panel, Core.settings.getString("mas-sync-location"));
                 panel.add(Core.settings.getBool("mas-first-received", false) ? "@mas-first-received" : "@mas-first-waiting").wrap().row();
             }
-            panel.add(showStatus ? "@mas-status-title" : "@mas-setup").padTop(6f).row();
+            panel.add(showStatus ? "@mas-status-title" : "@mas-setup").color(mindustry.graphics.Pal.accent).padTop(6f).row();
             panel.add(showStatus ? Core.bundle.get(statusKey, Core.bundle.get("mas-status-idle")) : Core.bundle.get("mas-setup-help"))
                     .wrap().color(arc.graphics.Color.lightGray).padTop(6f).row();
         }).row();
@@ -436,8 +437,6 @@ public class MindustryAutomaticSync extends Mod {
             table.button("@mas-backups", mindustry.gen.Icon.download, this::showBackups).minHeight(48f).row();
             return;
         }
-        table.button(Core.settings.has("mas-guide-step") ? "@mas-guide-resume" : "@mas-guide",
-                () -> new SetupGuide(() -> chooseShared(table)).show()).minHeight(48f).row();
         if (coordinator != null && coordinator.canReconsider()
                 && ("mas-error-decision-backup".equals(statusKey) || "mas-review-expired".equals(statusKey))) {
             table.button("@mas-reconsider", () -> {
@@ -457,7 +456,9 @@ public class MindustryAutomaticSync extends Mod {
         if (pendingPublication != null) {
             table.button("@mas-retry-publish", () -> { showExitResult(exportNow()); buildSettings(table); }).minHeight(48f).row();
         }
-        table.label(this::deliveryText).wrap().left().row();
+        table.button(Core.settings.has("mas-guide-step") ? "@mas-guide-resume" : "@mas-guide",
+                () -> new SetupGuide(() -> chooseShared(table)).show()).minHeight(48f).row();
+        table.label(this::deliveryText).color(arc.graphics.Color.lightGray).wrap().left().padTop(10f).row();
         if (deliveryConfigured())
             table.button("@mas-delivery-check", this::refreshDelivery).disabled(b -> checkingDelivery || !Vars.state.isMenu()).minHeight(48f).row();
         table.button("@mas-retry", () -> {
@@ -467,6 +468,19 @@ public class MindustryAutomaticSync extends Mod {
         table.button("@mas-backups", mindustry.gen.Icon.download, this::showBackups).minHeight(48f).row();
         table.button("@mas-options", mindustry.gen.Icon.settings, () -> options(table)).minHeight(48f).row();
         table.button("@mas-delivery", () -> openDelivery(() -> buildSettings(table))).minHeight(48f).row();
+    }
+
+    static void folderReceipt(arc.scene.ui.layout.Table parent, String location) {
+        String caption = Vars.android ? AndroidTreeSyncStore.folderCaption(location) : location;
+        parent.table(mindustry.gen.Tex.paneSolid, card -> {
+            card.margin(8f);
+            card.image(mindustry.gen.Icon.ok).color(mindustry.graphics.Pal.heal).size(26f).padRight(10f);
+            card.table(text -> {
+                text.left();
+                text.add("@mas-folder-linked").color(mindustry.graphics.Pal.heal).left().row();
+                text.add(caption.replace("[", "[[")).wrap().growX().left();
+            }).growX();
+        }).growX().padBottom(6f).row();
     }
 
     private void chooseShared(SettingsMenuDialog.SettingsTable table) {
@@ -487,6 +501,7 @@ public class MindustryAutomaticSync extends Mod {
 
     private void options(SettingsMenuDialog.SettingsTable table) {
         BaseDialog dialog = new BaseDialog("@mas-options");
+        dialog.cont.background(mindustry.ui.Styles.black);
         dialog.cont.pane(body -> {
             body.defaults().width(Math.min(420f, Core.graphics.getWidth() / arc.scene.ui.layout.Scl.scl() * 0.87f)).pad(5f).left();
             body.add("@mas-options-transfers").color(mindustry.graphics.Pal.accent).row();
@@ -498,12 +513,12 @@ public class MindustryAutomaticSync extends Mod {
                     buildSettings(table);
                 });
             }
-            body.add("@mas-options-notices").color(mindustry.graphics.Pal.accent).row();
+            body.add("@mas-options-notices").color(mindustry.graphics.Pal.accent).padTop(14f).row();
             preference(body, "mas-show-pending-exit", true);
             preference(body, "mas-notify-received", false);
             preference(body, "mas-auto-review", true);
             preference(body, "mas-review-expanded", false);
-            body.add("@mas-options-folders").color(mindustry.graphics.Pal.accent).row();
+            body.add("@mas-options-folders").color(mindustry.graphics.Pal.accent).padTop(14f).row();
             body.button("@mas-choose-sync-folder", () -> { dialog.hide(); chooseShared(table); }).row();
             body.button("@mas-choose-backup-location", () -> FileManager.showDirectoryChooser(
                     Core.bundle.get("mas-choose-backup-folder"), location -> {
@@ -522,7 +537,7 @@ public class MindustryAutomaticSync extends Mod {
                     } catch (Throwable error) { ui.showInfo(Core.bundle.get(recordFailure("backup folder", error))); }
                 }).row();
             }
-        });
+        }).grow().get().setScrollingDisabled(true, false);
         dialog.addCloseButton();
         dialog.show();
     }
@@ -542,6 +557,7 @@ public class MindustryAutomaticSync extends Mod {
         try {
             SyncStore store = SyncCoordinator.configuredBackups(SyncStores::open);
             BaseDialog dialog = new BaseDialog("@mas-backups");
+            dialog.cont.background(mindustry.ui.Styles.black);
             arc.scene.ui.layout.Table body = new arc.scene.ui.layout.Table();
             body.defaults().width(Math.min(420f, Core.graphics.getWidth() / arc.scene.ui.layout.Scl.scl() * 0.82f)).pad(5f);
             body.add(Core.settings.getString("mas-backup-location", "").isEmpty()
@@ -607,6 +623,7 @@ public class MindustryAutomaticSync extends Mod {
     private void reviewNotice() {
         if (autoReview()) { openReview(); return; }
         BaseDialog notice = new BaseDialog("MinSync");
+        notice.cont.background(mindustry.ui.Styles.black);
         notice.cont.defaults().width(Math.min(420f, Core.graphics.getWidth() / arc.scene.ui.layout.Scl.scl() * 0.8f)).pad(5f);
         notice.cont.add("@mas-review-needed").wrap().left().row();
         notice.cont.button("@mas-review", () -> { notice.hide(); openReview(); }).minHeight(48f).row();
@@ -633,6 +650,7 @@ public class MindustryAutomaticSync extends Mod {
                 }
             };
             dialog.setFillParent(false);
+            dialog.cont.background(mindustry.ui.Styles.black);
             String device = Vars.android ? "android" : "pc";
             String peer = Vars.android ? "pc" : "android";
             dialog.cont.pane(body -> {
@@ -661,7 +679,7 @@ public class MindustryAutomaticSync extends Mod {
             header.left();
             header.image(Core.atlas.find("mas-guide-" + role)).size(22f).padRight(7f);
             header.add(label).color(mindustry.graphics.Pal.accent);
-        }).row();
+        }).padTop(10f).row();
     }
 
     private void addDifferences(arc.scene.ui.layout.Table body, CampaignReview campaign, CampaignReview other) {

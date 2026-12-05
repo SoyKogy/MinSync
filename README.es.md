@@ -53,7 +53,7 @@ En la beta.5, abre **Ajustes > MinSync > Configurar desde cero** en Mindustry. P
 
 **En Windows:**
 
-1. Pulsa "Elegir esa carpeta" en esta guía, o "Ya comparto una carpeta" desde Ajustes > MinSync. Abre la ruta que pusiste en Syncthing y pulsa Usar esta carpeta.
+1. Pulsa "Elegir esa carpeta" en esta guía, o "Ya comparto una carpeta" desde Ajustes > MinSync. En Ruta de la carpeta, pega la ruta de Syncthing o busca la carpeta. Pulsa Usar esta carpeta y comprueba la ruta junto a la marca de verificación.
 
 **En Android:**
 

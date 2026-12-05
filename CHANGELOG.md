@@ -4,6 +4,7 @@ All notable changes to this independent fork are documented here. The format fol
 
 ## [Unreleased]
 
+- The Windows folder picker accepts pasted paths. Both devices show the selected folder in a confirmation panel. Setup instructions keep wrapped lines aligned with their step, and settings give pending campaign decisions priority.
 - Both devices now show the same six setup steps. Numbered instructions cover the Syncthing fields, folder suggestions, pairing and first save. The guide remembers its position and links to the full instructions in the repository.
 - Delivery setup explains where to copy the API key, preserves entries after an error and shows the certificate field for HTTPS. The map checks incoming saves, while the delivery button checks receipt on the other device. Backup exports and campaign decisions describe their effects.
 
