@@ -8,7 +8,7 @@ Play your Mindustry campaign on Windows or Android and carry it to the other dev
 
 ## Set it up once
 
-In beta.5, open **Settings > MinSync > Set up from scratch** in Mindustry. You can follow all six steps from either device. If Syncthing is already installed, open it on both devices and continue with step 2.
+In beta.5, open **Settings > MinSync > Setup guide** in Mindustry. You can follow all six steps from either device. If Syncthing is already installed, open it on both devices and continue with step 2.
 
 ### 1. Install Syncthing
 
@@ -61,43 +61,33 @@ In beta.5, open **Settings > MinSync > Set up from scratch** in Mindustry. You c
 
 Continue when both devices show "Folder linked on this device".
 
-### 5. Send the first save
+### 5. Sync your campaign
 
-Use the device with the campaign you want to send as the source.
+**On the device with the campaign you want to continue**
 
-**On Windows:**
+1. Open Campaign and enter a sector in that campaign.
+2. Choose Pause > Save and Quit. MinSync prepares the whole campaign and Syncthing syncs it in the background.
+3. Keep both devices connected. Follow step 6 on the other device.
 
-1. If sending from the PC, open your sector and choose Save and Quit in the pause menu. Check that MinSync reports the save was published.
+### 6. Continue on the other device
 
-**On Android:**
+**On the device where you want to play next**
 
-2. If sending from the phone, open your sector and choose Save and Quit in the pause menu. Check that MinSync reports the save was published.
-
-Keep Syncthing running until the folder shows "Up to Date" on Windows and Android.
-
-### 6. Check the received save
-
-**On Windows:**
-
-1. If receiving on the PC, close Mindustry and reopen it. In Settings > MinSync, look for "First save received".
-
-**On Android:**
-
-2. If receiving on the phone, fully close Mindustry and reopen it. In Settings > MinSync, look for "First save received".
-
-If "Review campaigns" opens, review both copies or choose "Decide later". After receiving the campaign, open the sector to check your progress.
+1. Open Mindustry. If it was already running, quit the game completely and open it again.
+2. If Review campaigns appears, compare both campaigns before choosing. You can decide later.
+3. Open your sector from Campaign and check your progress. If the campaign is still syncing, wait a little and reopen the game.
 
 If you see an error or need the manual steps to install the mod, see the [troubleshooting and installation guide](docs/TROUBLESHOOTING.md).
 
 ## Switch devices
 
-In beta.5, set up **Settings > MinSync > Set up delivery confirmation** on both devices. Select the shared folder and the other device. With exporting enabled, the receiver can send confirmation when it opens Mindustry and verifies the exact save. In **Sync options** you can enable a brief notification for each received save.
+To check whether your campaign arrived, open **Settings > MinSync > Set up campaign confirmation** on both devices. Choose the shared folder and the other device. Enable **Sync my campaign when I save** on the device where you will play next. For an in-game notice, enable **Notify me when my campaign arrives** on the device where you saved.
 
 **Save and close > wait for Syncthing > start the other device.** Check **Settings > MinSync** before entering a sector. On Android, fully close the game when switching devices. Resuming a background session keeps the campaign already loaded in memory.
 
 ## When both campaigns changed
 
-When MinSync detects two different campaigns, open **Settings > MinSync > Review campaigns** from the main menu. If the other copy just arrived, tap **Recheck pending import**. Compare unlocks exclusive to each campaign, differing saves and, when available, wave and play time. The summary shows up to five differences of each kind. You can expand each campaign's list or set **Sync options** to open the full lists every time.
+When MinSync detects two different campaigns, open **Settings > MinSync > Review campaigns** from the main menu. If the other copy just arrived, tap **Check for the other campaign**. Compare unlocks exclusive to each campaign, differing saves and, when available, wave and play time. The summary shows up to five differences of each kind. You can expand both columns or set **Sync options** to open the full lists every time.
 
 | Your choice | What happens |
 | --- | --- |

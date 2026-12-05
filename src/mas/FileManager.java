@@ -71,13 +71,13 @@ public class FileManager {
                         path.setCursorPosition(path.getText().length());
                     }
                 }).padLeft(4f);
-                bar.button("@mas-open-path", () -> openPath()).padLeft(4f);
+                bar.button("@mas-open-path", mindustry.gen.Icon.folderOpenSmall, () -> openPath()).padLeft(4f);
             }).growX().row();
             path.setTextFieldListener((field, character) -> { if (character == '\r' || character == '\n') openPath(); });
-            cont.button("@mas-parent", () -> list(current.getParentFile())).disabled(b -> current == null).growX().row();
+            cont.button("@mas-parent", mindustry.gen.Icon.upSmall, () -> list(current.getParentFile())).disabled(b -> current == null).growX().row();
             cont.pane(folders).grow().row();
-            buttons.button("@cancel", this::hide);
-            buttons.button("@mas-use-folder", () -> {
+            buttons.button("@cancel", mindustry.gen.Icon.cancelSmall, this::hide);
+            buttons.button("@mas-use-folder", mindustry.gen.Icon.okSmall, () -> {
                 if (!openPath()) return;
                 if (current.getParentFile() == null) {
                     Vars.ui.showInfo("@mas-choose-subfolder");

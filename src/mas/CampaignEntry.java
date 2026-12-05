@@ -69,7 +69,7 @@ final class CampaignEntry {
                 Vars.ui.planet.hide();
             };
             dialog.closeOnBack(leave);
-            dialog.buttons.button("@back", () -> { dialog.hide(); leave.run(); }).minWidth(130f).minHeight(48f);
+            dialog.buttons.button("@back", mindustry.gen.Icon.leftSmall, () -> { dialog.hide(); leave.run(); }).minWidth(130f).minHeight(48f);
         }
         dialog.cont.clearChildren();
         dialog.cont.pane(body -> {
@@ -80,14 +80,14 @@ final class CampaignEntry {
             if ("mas-status-ready-restart".equals(key) && ("mas-error-backup".equals(prior) || "mas-error-space".equals(prior)))
                 body.add("@" + prior).wrap().left().row();
             body.add("@mas-entry-local-risk").wrap().left().row();
-            if ("mas-review-needed".equals(key)) body.button("@mas-review", () -> {
+            if ("mas-review-needed".equals(key)) body.button("@mas-review", mindustry.gen.Icon.list, () -> {
                 Core.settings.put("mas-status-key", key);
                 dialog.hide();
                 leave.run();
                 openReview.run();
             }).minHeight(48f).row();
-            body.button("@mas-retry", this::check).minHeight(48f).row();
-            body.button("@mas-entry-continue", dialog::hide).minHeight(48f).row();
+            body.button("@mas-retry", mindustry.gen.Icon.refresh, this::check).minHeight(48f).row();
+            body.button("@mas-entry-continue", mindustry.gen.Icon.play, dialog::hide).minHeight(48f).row();
         }).grow();
         if (first) dialog.show();
     }

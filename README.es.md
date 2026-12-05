@@ -8,7 +8,7 @@ Juega tu campaña de Mindustry en Windows o Android y llévala al otro dispositi
 
 ## Configuración inicial
 
-En la beta.5, abre **Ajustes > MinSync > Configurar desde cero** en Mindustry. Puedes seguir los seis pasos desde cualquiera de los dos dispositivos. Si Syncthing ya está instalado, abre la aplicación en ambos y continúa con el paso 2.
+En la beta.5, abre **Ajustes > MinSync > Guía desde cero** en Mindustry. Puedes seguir los seis pasos desde cualquiera de los dos dispositivos. Si Syncthing ya está instalado, abre la aplicación en ambos y continúa con el paso 2.
 
 ### 1. Instalar Syncthing
 
@@ -61,43 +61,33 @@ En la beta.5, abre **Ajustes > MinSync > Configurar desde cero** en Mindustry. P
 
 Continúa cuando veas "Carpeta vinculada aquí" en ambos equipos.
 
-### 5. Enviar el primer guardado
+### 5. Sincronizar tu partida
 
-Elige como origen el equipo con la campaña que quieres enviar.
+**En el equipo que tiene la partida que quieres continuar**
 
-**En Windows:**
+1. Abre Campaña y entra en un sector de esa partida.
+2. Pulsa Pausa > Guardar y salir. MinSync prepara la campaña entera y Syncthing la sincroniza en segundo plano.
+3. Deja ambos equipos conectados. Continúa con el paso 6 en el otro equipo.
 
-1. Si envías desde el PC, abre tu sector y pulsa Guardar y salir en el menú de pausa. Comprueba que MinSync indique que se publicó.
+### 6. Continuar en el otro equipo
 
-**En Android:**
+**En el equipo donde vas a seguir jugando**
 
-2. Si envías desde el teléfono, abre tu sector y pulsa Guardar y salir en el menú de pausa. Comprueba que MinSync indique que se publicó.
-
-Deja Syncthing en marcha hasta que la carpeta figure como "Actualizado" en Windows y "Sincronizado" en Android.
-
-### 6. Comprobar la recepción
-
-**En Windows:**
-
-1. Si recibes en el PC, cierra Mindustry y vuelve a abrirlo. En Ajustes > MinSync, busca "Primer guardado recibido".
-
-**En Android:**
-
-2. Si recibes en el teléfono, cierra Mindustry por completo y vuelve a abrirlo. En Ajustes > MinSync, busca "Primer guardado recibido".
-
-Si aparece "Comparar campañas", revisa ambas copias o pulsa "Decidir después". Tras recibir la campaña, abre el sector para comprobar tu progreso.
+1. Abre Mindustry. Si ya estaba abierto, ciérralo por completo y vuelve a abrirlo.
+2. Si aparece Comparar campañas, revisa las dos partidas antes de elegir. Puedes decidir después.
+3. Abre tu sector desde Campaña y comprueba tu progreso. Si la partida sigue en camino, espera un poco y vuelve a abrir el juego.
 
 Si aparece un error o necesitas los pasos manuales para instalar el mod, consulta la [guía de solución de problemas e instalación](docs/TROUBLESHOOTING.es.md).
 
 ## Cambiar de dispositivo
 
-En beta.5, configura **Ajustes > MinSync > Configurar confirmación de entrega** en ambos equipos. Elige la carpeta compartida y el otro dispositivo. Con la exportación activada, el receptor puede enviar la confirmación al abrir Mindustry y comprobar el guardado exacto. En **Opciones de sincronización** puedes activar un aviso breve por cada guardado recibido.
+Para saber si llegó tu partida, abre **Ajustes > MinSync > Configurar confirmación de partida** en ambos equipos. Elige la carpeta compartida y el otro equipo. Activa **Sincronizar mi partida al guardar** en el equipo donde vas a continuar. Si quieres un aviso en el juego, marca **Avisarme cuando llegue mi partida** en el equipo donde guardaste.
 
 **Guarda y cierra > espera a Syncthing > abre el otro dispositivo.** Comprueba **Ajustes > MinSync** antes de entrar en un sector. En Android, cierra el juego por completo al cambiar de dispositivo. Si reanudas una sesión en segundo plano, seguirás con la campaña que estaba cargada en memoria.
 
 ## Cuando las dos campañas han cambiado
 
-Cuando MinSync detecte dos campañas distintas, abre **Ajustes > MinSync > Comparar campañas** desde el menú principal. Si acabas de recibir la otra copia, pulsa **Comprobar importación pendiente**. Compara los desbloqueos exclusivos de cada campaña, los sectores que difieren y, cuando estén disponibles, la oleada y el tiempo jugado. El resumen muestra hasta cinco diferencias de cada tipo. Puedes desplegar la lista de cada campaña o elegir en **Opciones de sincronización** que siempre se abra completa.
+Cuando MinSync detecte dos campañas distintas, abre **Ajustes > MinSync > Comparar campañas** desde el menú principal. Si acabas de recibir la otra copia, pulsa **Buscar la partida del otro equipo**. Compara los desbloqueos exclusivos de cada campaña, los sectores que difieren y, cuando estén disponibles, la oleada y el tiempo jugado. El resumen muestra hasta cinco diferencias de cada tipo. Puedes ampliar las dos columnas de la tabla o elegir en **Opciones de sincronización** que siempre se abra completa.
 
 | Tu elección | Qué ocurre |
 | --- | --- |

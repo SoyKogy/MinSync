@@ -4,6 +4,8 @@ import arc.Core;
 import arc.Events;
 import arc.util.Log;
 import mindustry.Vars;
+import mindustry.gen.Icon;
+import arc.scene.ui.layout.Table;
 import mindustry.core.Version;
 import mindustry.game.EventType;
 import mindustry.game.Saves.SaveSlot;
@@ -189,16 +191,20 @@ public class MindustryAutomaticSync extends Mod {
         dialog.cont.background(mindustry.ui.Styles.black);
         boolean failed = !result.equals("mas-exit-published") && !result.equals("mas-exit-held")
                 && !result.equals("mas-save-export-disabled");
-        String message = "mas-error-permission".equals(result) ? Core.bundle.get("mas-exit-permission")
+        boolean published = "mas-exit-published".equals(result);
+        String peer = Vars.android ? "PC" : "Android";
+        String message = published ? Core.bundle.format(result, peer)
+                : "mas-error-permission".equals(result) ? Core.bundle.get("mas-exit-permission")
                 : (failed ? Core.bundle.get("mas-exit-publish-failed") + "\n\n" : "") + Core.bundle.get(result);
         dialog.cont.pane(body -> {
             body.defaults().width(Math.min(420f, Core.graphics.getWidth() / arc.scene.ui.layout.Scl.scl() * 0.8f)).pad(5f);
+            if (published) body.add("@mas-local-save-confirmed").color(mindustry.graphics.Pal.heal).left().row();
             arc.scene.ui.Label label = body.add(message).wrap().left().get();
             body.row();
             if ("mas-review-needed".equals(result))
-                body.button("@mas-review", () -> { dialog.hide(); openReview(); }).minHeight(48f).row();
+                body.button("@mas-review", Icon.list, () -> { dialog.hide(); openReview(); }).minHeight(48f).row();
             if ("mas-exit-published".equals(result) && publication != null) {
-                checkExitIndex(dialog, label, message, publication);
+                checkExitIndex(dialog, label, publication);
                 boolean[] confirmed = {false};
                 label.update(() -> {
                     boolean received = coordinator.exitPublication == publication && "mas-delivery-received".equals(deliveryKey);
@@ -208,16 +214,19 @@ public class MindustryAutomaticSync extends Mod {
                     }
                 });
                 if (deliveryConfigured())
-                    body.button("@mas-delivery-check", this::refreshDelivery).disabled(b -> checkingDelivery).minHeight(48f).row();
-                else body.button("@mas-delivery", () -> openDelivery(() -> {
-                    dialog.hide();
-                    showExitResult(result, publication);
-                })).minHeight(48f).row();
+                    body.button("@mas-delivery-check", Icon.refresh, this::refreshDelivery).disabled(b -> checkingDelivery).minHeight(48f).row();
+                else {
+                    body.add(Core.bundle.format("mas-exit-confirm-help", peer)).color(arc.graphics.Color.lightGray).wrap().left().padTop(12f).row();
+                    body.button("@mas-delivery", Icon.settings, () -> openDelivery(() -> {
+                        dialog.hide();
+                        showExitResult(result, publication);
+                    })).minHeight(48f).row();
+                }
                 refreshDelivery();
             }
             if (failed && pendingPublication != null) {
                 boolean choose = "mas-error-permission".equals(result) || "mas-error-configuration".equals(result) || "mas-original-folder".equals(result);
-                body.button(choose ? "@mas-exit-reconnect" : "@mas-retry-publish", () -> {
+                body.button(choose ? "@mas-exit-reconnect" : "@mas-retry-publish", Icon.refresh, () -> {
                     if (choose) {
                         FileManager.showDirectoryChooser(Core.bundle.get("mas-choose-sync-folder"), location -> {
                             dialog.hide();
@@ -235,13 +244,13 @@ public class MindustryAutomaticSync extends Mod {
                 }).minHeight(48f).row();
             }
         }).grow();
-        dialog.buttons.button("@close", dialog::hide).minWidth(130f).minHeight(48f);
+        dialog.buttons.button("@close", Icon.cancelSmall, dialog::hide).minWidth(130f).minHeight(48f);
         dialog.addCloseListener();
         dialog.show();
         if ("mas-review-needed".equals(result) && autoReview()) openReview(true);
     }
 
-    private void checkExitIndex(BaseDialog dialog, arc.scene.ui.Label label, String message, DeliveryPublication publication) {
+    private void checkExitIndex(BaseDialog dialog, arc.scene.ui.Label label, DeliveryPublication publication) {
         DeliveryConnection selected;
         try { selected = DeliveryConnection.load(); }
         catch (RuntimeException unavailable) { return; }
@@ -254,7 +263,7 @@ public class MindustryAutomaticSync extends Mod {
                     try {
                         DeliveryConnection current = DeliveryConnection.load();
                         if (current.sameSelection(selected) && !"mas-delivery-received".equals(deliveryKey)) {
-                            label.setText(message + "\n\n" + Core.bundle.get("mas-delivery-advertised"));
+                            label.setText(Core.bundle.get("mas-delivery-advertised"));
                         }
                     } catch (RuntimeException unavailable) { /* Keep delivery unconfirmed. */ }
                 });
@@ -432,14 +441,14 @@ public class MindustryAutomaticSync extends Mod {
                     .wrap().color(arc.graphics.Color.lightGray).padTop(6f).row();
         }).row();
         if (!linked) {
-            table.button("@mas-guide", () -> new SetupGuide(() -> chooseShared(table)).show()).minHeight(52f).row();
+            table.button("@mas-guide", Icon.bookOpen, () -> new SetupGuide(() -> chooseShared(table)).show()).minHeight(52f).row();
             table.button("@mas-connect", mindustry.gen.Icon.folder, () -> chooseShared(table)).minHeight(52f).row();
             table.button("@mas-backups", mindustry.gen.Icon.download, this::showBackups).minHeight(48f).row();
             return;
         }
         if (coordinator != null && coordinator.canReconsider()
                 && ("mas-error-decision-backup".equals(statusKey) || "mas-review-expired".equals(statusKey))) {
-            table.button("@mas-reconsider", () -> {
+            table.button("@mas-reconsider", Icon.list, () -> {
                 if (!Vars.state.isMenu()) { ui.showInfo(Core.bundle.get("mas-review-menu")); return; }
                 ui.showConfirm(Core.bundle.get("mas-reconsider"), Core.bundle.get("mas-reconsider-confirm"), () -> {
                     try {
@@ -451,23 +460,23 @@ public class MindustryAutomaticSync extends Mod {
                 });
             }).minHeight(48f).row();
         } else if ("mas-review-needed".equals(statusKey) || "mas-review-expired".equals(statusKey)) {
-            table.button("@mas-review", this::openReview).minHeight(48f).row();
+            table.button("@mas-review", Icon.list, this::openReview).minHeight(48f).row();
         }
         if (pendingPublication != null) {
-            table.button("@mas-retry-publish", () -> { showExitResult(exportNow()); buildSettings(table); }).minHeight(48f).row();
+            table.button("@mas-retry-publish", Icon.refresh, () -> { showExitResult(exportNow()); buildSettings(table); }).minHeight(48f).row();
         }
-        table.button(Core.settings.has("mas-guide-step") ? "@mas-guide-resume" : "@mas-guide",
+        table.button("@mas-guide", Icon.bookOpen,
                 () -> new SetupGuide(() -> chooseShared(table)).show()).minHeight(48f).row();
         table.label(this::deliveryText).color(arc.graphics.Color.lightGray).wrap().left().padTop(10f).row();
         if (deliveryConfigured())
-            table.button("@mas-delivery-check", this::refreshDelivery).disabled(b -> checkingDelivery || !Vars.state.isMenu()).minHeight(48f).row();
-        table.button("@mas-retry", () -> {
+            table.button("@mas-delivery-check", Icon.refresh, this::refreshDelivery).disabled(b -> checkingDelivery || !Vars.state.isMenu()).minHeight(48f).row();
+        table.button("@mas-retry", Icon.refresh, () -> {
             retryImport();
             buildSettings(table);
         }).minHeight(48f).row();
         table.button("@mas-backups", mindustry.gen.Icon.download, this::showBackups).minHeight(48f).row();
         table.button("@mas-options", mindustry.gen.Icon.settings, () -> options(table)).minHeight(48f).row();
-        table.button("@mas-delivery", () -> openDelivery(() -> buildSettings(table))).minHeight(48f).row();
+        table.button("@mas-delivery", Icon.settings, () -> openDelivery(() -> buildSettings(table))).minHeight(48f).row();
     }
 
     static void folderReceipt(arc.scene.ui.layout.Table parent, String location) {
@@ -519,8 +528,8 @@ public class MindustryAutomaticSync extends Mod {
             preference(body, "mas-auto-review", true);
             preference(body, "mas-review-expanded", false);
             body.add("@mas-options-folders").color(mindustry.graphics.Pal.accent).padTop(14f).row();
-            body.button("@mas-choose-sync-folder", () -> { dialog.hide(); chooseShared(table); }).row();
-            body.button("@mas-choose-backup-location", () -> FileManager.showDirectoryChooser(
+            optionRow(body, "mas-choose-sync-folder").button("@mas-choose-sync-folder", Icon.folder, () -> { dialog.hide(); chooseShared(table); });
+            optionRow(body, "mas-choose-backup-location").button("@mas-choose-backup-location", Icon.folder, () -> FileManager.showDirectoryChooser(
                     Core.bundle.get("mas-choose-backup-folder"), location -> {
                 try {
                     if (coordinator == null) coordinator = new SyncCoordinator();
@@ -529,7 +538,7 @@ public class MindustryAutomaticSync extends Mod {
                 } catch (Throwable error) { ui.showInfo(Core.bundle.get(recordFailure("backup folder", error))); }
             })).row();
             if (!Core.settings.getString("mas-backup-location", "").isEmpty()) {
-                body.button("@mas-default-backups", () -> {
+                optionRow(body, "mas-default-backups").button("@mas-default-backups", Icon.refresh, () -> {
                     try {
                         if (coordinator == null) coordinator = new SyncCoordinator();
                         coordinator.chooseBackup("");
@@ -547,10 +556,24 @@ public class MindustryAutomaticSync extends Mod {
     }
 
     private void wrappedCheck(arc.scene.ui.layout.Table body, String key, boolean checked, arc.func.Boolc changed) {
-        arc.scene.ui.CheckBox check = body.check(Core.bundle.get(key), checked, changed).get();
+        arc.scene.ui.CheckBox check = optionRow(body, key).check(Core.bundle.get(key), checked, changed).minHeight(44f).get();
         check.getLabelCell().growX();
         check.getLabel().setWrap(true);
+    }
+
+    private Table optionRow(Table body, String key) {
+        String help = Core.bundle.get(key + ".help");
+        Table row = body.table().get();
+        float width = Math.min(420f, Core.graphics.getWidth() / arc.scene.ui.layout.Scl.scl() * 0.87f);
+        Table control = row.table().width(width - 52f).get();
+        control.defaults().width(width - 52f);
+        if (!Vars.mobile) control.addListener(new arc.scene.ui.Tooltip(t -> {
+            t.background(mindustry.gen.Tex.paneSolid).margin(8f);
+            t.add(help).width(295f).wrap();
+        }));
+        row.button(Icon.infoCircleSmall, mindustry.ui.Styles.clearNonei, () -> ui.showInfo(help)).size(44f);
         body.row();
+        return control;
     }
 
     private void showBackups() {
@@ -626,8 +649,8 @@ public class MindustryAutomaticSync extends Mod {
         notice.cont.background(mindustry.ui.Styles.black);
         notice.cont.defaults().width(Math.min(420f, Core.graphics.getWidth() / arc.scene.ui.layout.Scl.scl() * 0.8f)).pad(5f);
         notice.cont.add("@mas-review-needed").wrap().left().row();
-        notice.cont.button("@mas-review", () -> { notice.hide(); openReview(); }).minHeight(48f).row();
-        notice.cont.button("@mas-review-later", notice::hide).minHeight(48f);
+        notice.cont.button("@mas-review", Icon.list, () -> { notice.hide(); openReview(); }).minHeight(48f).row();
+        notice.cont.button("@mas-review-later", Icon.leftSmall, notice::hide).minHeight(48f);
         notice.addCloseListener();
         notice.show();
     }
@@ -644,27 +667,28 @@ public class MindustryAutomaticSync extends Mod {
                 return;
             }
             SyncCoordinator.Review review = coordinator.review();
-            BaseDialog dialog = new BaseDialog("@mas-review") {
-                @Override public float getPrefHeight() {
-                    return Math.min(super.getPrefHeight(), Core.scene.getHeight());
-                }
-            };
-            dialog.setFillParent(false);
+            BaseDialog dialog = new BaseDialog("@mas-review");
             dialog.cont.background(mindustry.ui.Styles.black);
-            String device = Vars.android ? "android" : "pc";
-            String peer = Vars.android ? "pc" : "android";
+            boolean android = Vars.android;
             dialog.cont.pane(body -> {
-                body.defaults().width(Math.min(500f, Core.graphics.getWidth() / arc.scene.ui.layout.Scl.scl() * 0.85f)).pad(5f);
+                float width = Math.min(690f, Core.graphics.getWidth() / arc.scene.ui.layout.Scl.scl() * 0.84f);
+                body.top();
+                body.defaults().width(width).pad(4f);
                 if (afterSave) body.add("@mas-exit-publish-failed").wrap().left().row();
                 body.add("@mas-review-summary").wrap().left().row();
-                deviceHeading(body, device, "@mas-campaign-" + device);
-                addDifferences(body, review.local, review.remote);
-                deviceHeading(body, peer, "@mas-campaign-" + peer);
-                addDifferences(body, review.remote, review.local);
-                body.button("@mas-keep-" + device, () -> confirmReview(dialog, review, device)).row();
-                body.button("@mas-keep-" + peer, () -> confirmReview(dialog, review, peer)).row();
-            });
-            dialog.buttons.button("@mas-review-later", dialog::hide).minWidth(180f).minHeight(50f);
+                CampaignReview pc = android ? review.remote : review.local;
+                CampaignReview phone = android ? review.local : review.remote;
+                Table grid = body.table().get();
+                body.row();
+                addDifferences(body, grid, width, pc, phone);
+            }).grow().get().setScrollingDisabled(true, false);
+            dialog.buttons.table(choices -> {
+                float width = Math.min(260f, Core.graphics.getWidth() / arc.scene.ui.layout.Scl.scl() * 0.43f);
+                for (String role : new String[]{"pc", "android"})
+                    choices.button("@mas-keep-" + role, Core.atlas.<arc.scene.style.Drawable>getDrawable("mas-guide-" + role),
+                            () -> confirmReview(dialog, review, role)).width(width).minHeight(48f).wrapLabel(true).pad(2f);
+            }).row();
+            dialog.buttons.button("@mas-review-later", Icon.leftSmall, dialog::hide).minWidth(180f).minHeight(50f);
             dialog.addCloseListener();
             reviewDialog = dialog;
             dialog.hidden(() -> { if (reviewDialog == dialog) reviewDialog = null; });
@@ -682,22 +706,40 @@ public class MindustryAutomaticSync extends Mod {
         }).padTop(10f).row();
     }
 
-    private void addDifferences(arc.scene.ui.layout.Table body, CampaignReview campaign, CampaignReview other) {
-        arc.struct.Seq<String> saves = campaign.differingSaves(other);
-        arc.struct.Seq<String> unlocks = campaign.exclusiveUnlocks(other);
-        arc.scene.ui.Label summary = body.add("").wrap().left().get();
-        body.row();
+    private void addDifferences(Table body, Table grid, float width, CampaignReview pc, CampaignReview phone) {
+        var pcSaves = pc.differingSaves(phone);
+        var phoneSaves = phone.differingSaves(pc);
+        var pcUnlocks = pc.exclusiveUnlocks(phone);
+        var phoneUnlocks = phone.exclusiveUnlocks(pc);
         arc.func.Boolc show = all -> {
+            grid.clearChildren();
+            grid.defaults().width(width / 2f - 10f).top().left().pad(4f);
+            for (String role : new String[]{"pc", "android"})
+                grid.table(cell -> deviceHeading(cell, role, "@mas-campaign-" + role));
+            grid.row();
             int limit = all ? Integer.MAX_VALUE : 5;
-            arc.struct.Seq<String> visible = unlocks.copy();
-            visible.truncate(limit);
-            String names = visible.isEmpty() ? "-" : visible.toString(", ") + (unlocks.size > limit ? " ..." : "");
-            summary.setText(Core.bundle.format("mas-review-files", campaign.saves, campaign.unlocks,
-                    campaign.changedSaves(saves, limit), names));
+            comparisonRow(grid, "mas-review-counts", Core.bundle.format("mas-review-totals", pc.saves, pc.unlocks),
+                    Core.bundle.format("mas-review-totals", phone.saves, phone.unlocks));
+            comparisonRow(grid, "mas-review-different", pc.changedSaves(pcSaves, limit), phone.changedSaves(phoneSaves, limit));
+            comparisonRow(grid, "mas-review-exclusive", unlockList(pcUnlocks, limit), unlockList(phoneUnlocks, limit));
         };
         boolean expanded = Core.settings.getBool("mas-review-expanded", false);
         show.get(expanded);
-        if (saves.size > 5 || unlocks.size > 5) wrappedCheck(body, "mas-review-all", expanded, show);
+        if (Math.max(Math.max(pcSaves.size, phoneSaves.size), Math.max(pcUnlocks.size, phoneUnlocks.size)) > 5)
+            body.check(Core.bundle.get("mas-review-all"), expanded, show).minHeight(44f).left().row();
+    }
+
+    private void comparisonRow(Table grid, String key, String pc, String phone) {
+        grid.table(mindustry.ui.Styles.grayPanel, band -> band.add("@" + key).left().growX())
+                .colspan(2).width(0f).growX().row();
+        grid.add(pc).wrap();
+        grid.add(phone).wrap().row();
+    }
+
+    private String unlockList(arc.struct.Seq<String> unlocks, int limit) {
+        var visible = unlocks.copy();
+        visible.truncate(limit);
+        return visible.isEmpty() ? "-" : visible.toString("\n") + (unlocks.size > limit ? "\n..." : "");
     }
 
     private void confirmReview(BaseDialog dialog, SyncCoordinator.Review review, String choice) {

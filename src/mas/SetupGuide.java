@@ -7,6 +7,8 @@ import arc.scene.ui.layout.Cell;
 import arc.scene.ui.layout.Scl;
 import arc.scene.ui.layout.Table;
 import mindustry.Vars;
+import mindustry.gen.Icon;
+import arc.scene.style.Drawable;
 import mindustry.ui.dialogs.BaseDialog;
 
 final class SetupGuide extends BaseDialog {
@@ -35,10 +37,6 @@ final class SetupGuide extends BaseDialog {
         receipt.update(this::updateReceipt);
         instructions = cont.pane(body).grow().get();
         instructions.setScrollingDisabled(true, false);
-        buttons.button("@back", () -> page(step - 1)).disabled(b -> step == 0).minHeight(48f);
-        buttons.button("@mas-guide-next", () -> page(step + 1))
-                .disabled(b -> step == pages.length - 1 || step == link && !linked()).minHeight(48f);
-        buttons.button("@close", this::hide).minHeight(48f);
         addCloseListener();
         int saved = Core.settings.getInt("mas-guide-step", 0);
         int initial = 0;
@@ -53,6 +51,19 @@ final class SetupGuide extends BaseDialog {
 
     private void page(int next) {
         step = next;
+        buttons.clearChildren();
+        buttons.button("@back", Icon.leftSmall, () -> page(step - 1)).disabled(b -> step == 0).minHeight(48f);
+        if (step == pages.length - 1) {
+            buttons.button("@mas-guide-done", Icon.okSmall, () -> {
+                Core.settings.remove("mas-guide-step");
+                Core.settings.forceSave();
+                hide();
+            }).minHeight(48f);
+        } else {
+            buttons.button("@mas-guide-next", Icon.rightSmall, () -> page(step + 1))
+                    .disabled(b -> step == link && !linked()).minHeight(48f);
+            buttons.button("@close", Icon.cancelSmall, this::hide).minHeight(48f);
+        }
         Core.settings.put("mas-guide-step", checkpoints[step]);
         Core.settings.forceSave();
         render();
@@ -86,8 +97,8 @@ final class SetupGuide extends BaseDialog {
         if (AndroidTreeSyncStore.openSyncthingFork()) return;
         BaseDialog options = new BaseDialog("Syncthing");
         options.cont.add("@mas-guide-app-missing").width(Math.min(400f, Core.graphics.getWidth() / Scl.scl() * 0.8f)).wrap().row();
-        options.cont.button("@mas-guide-download-android", () -> open(androidDownload)).growX().minHeight(48f).row();
-        options.cont.button("@mas-guide-web", this::openGui).growX().minHeight(48f);
+        options.cont.button("@mas-guide-download-android", Icon.download, () -> open(androidDownload)).growX().minHeight(48f).row();
+        options.cont.button("@mas-guide-web", Icon.link, this::openGui).growX().minHeight(48f);
         options.addCloseButton();
         options.show();
     }
@@ -115,26 +126,28 @@ final class SetupGuide extends BaseDialog {
             reference.clicked(() -> open("https://github.com/SoyKogy/MinSync/blob/main/" +
                     ("es".equals(Core.bundle.getLocale().getLanguage()) ? "README.es.md#configuración-inicial" : "README.md#set-it-up-once")));
             body.row();
-        } else if (name.equals("send")) note("send-intro");
+        } else if (name.equals("send") || name.equals("receive")) {
+            body.add("@mas-guide-" + name + "-where").color(mindustry.graphics.Pal.accent).wrap().left().row();
+            actions(name + "-actions");
+            if (name.equals("send"))
+                guideButton(Vars.state.isMenu() ? "map" : "pause", Vars.state.isMenu() ? Icon.map : Icon.pause, this::openCampaign);
+            return;
+        }
         for (String device : new String[]{"pc", "android"}) {
             section(device, name + "-" + device);
             if (!platform.equals(device)) continue;
             switch (name) {
-                case "install" -> guideButton("download-" + device, () -> open(Vars.android ? androidDownload : windowsDownload));
-                case "pair", "folder" -> guideButton("open-" + device, this::openSyncthing);
-                case "link" -> guideButton("choose", chooseFolder);
-                case "send" -> guideButton(Vars.state.isMenu() ? "map" : "pause", this::openCampaign);
-                case "receive" -> guideButton("status", this::hide);
+                case "install" -> guideButton("download-" + device, Icon.download, () -> open(Vars.android ? androidDownload : windowsDownload));
+                case "pair", "folder" -> guideButton("open-" + device, Icon.link, this::openSyncthing);
+                case "link" -> guideButton("choose", Icon.folder, chooseFolder);
             }
         }
         switch (name) {
             case "pair" -> section("pc", "pair-finish");
-            case "link" -> actions("link-check");
-            case "send" -> {
-                actions("wait");
-                guideButton("open-" + platform, this::openSyncthing);
+            case "link" -> {
+                body.add("@mas-guide-both").color(mindustry.graphics.Pal.accent).left().padTop(10f).row();
+                actions("link-check");
             }
-            case "receive" -> actions("finish");
         }
     }
 
@@ -153,11 +166,7 @@ final class SetupGuide extends BaseDialog {
         }
     }
 
-    private void note(String key) {
-        body.add("@mas-guide-" + key).wrap().left().row();
-    }
-
-    private void guideButton(String key, Runnable action) {
-        body.button("@mas-guide-" + key, action).minHeight(48f).row();
+    private void guideButton(String key, Drawable icon, Runnable action) {
+        body.button("@mas-guide-" + key, icon, action).minHeight(48f).row();
     }
 }

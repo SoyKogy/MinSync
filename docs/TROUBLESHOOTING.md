@@ -24,7 +24,7 @@ Look up your message under [sync problems](#if-synchronization-stops). If you do
 1. In Mindustry, use **Settings > Game Data > Export Data** on each device.
 2. Install the same JAR on both through **Mods > Import Mod** and fully restart Mindustry.
 
-In beta.5, open **Settings > MinSync > Set up from scratch** on both devices. The guide remembers each device's step. If you already share a folder, **I already share a folder** opens the picker directly.
+In beta.5, open **Settings > MinSync > Setup guide** on both devices. The guide remembers each device's step. If you already share a folder, **I already share a folder** opens the picker directly.
 
 ## Set up synchronization manually
 
@@ -32,4 +32,4 @@ If you already use Syncthing, keep your existing installation. For a first setup
 
 1. If the devices already share a Syncthing folder, use it. On a fresh setup, pair the devices in Syncthing, share one folder from either device and accept it on the other. You can choose where to keep it on each device. Wait for **Up to Date**. [Syncthing setup guide](https://docs.syncthing.net/intro/getting-started.html#configuring)
 2. On each device, open **Settings > MinSync > I already share a folder** and select the shared folder. On Android, tap **Use this folder** and grant access so the folder remains available after a restart. If the picker only shows "Recent", open its menu and choose **Show internal storage** when available. MinSync creates its subfolder and keeps backups on the device. When updating a linked installation, keep the existing folder and options.
-3. On the source device, use **Save & Quit** in the sector. You can close Mindustry once the save is published. Let Syncthing transfer the files, then cold-start Mindustry on the other device and check your sector. In beta.5, **Folder linked on this device** shows that setup is complete here. **First save received** appears once the receiver has verified a campaign. If both devices already had progress, **Review campaigns** opens in the menu. You can choose **Decide later** and return from Settings. In **Sync options** you can switch from opening the comparison automatically to showing a notice.
+3. On the source device, use **Save & Quit** in the sector. You can close Mindustry once the save is published. Let Syncthing transfer the files, then cold-start Mindustry on the other device and check your sector. In beta.5, **Folder linked on this device** shows that setup is complete here. **First campaign received** appears once the receiver has verified a campaign. If both devices already had progress, **Review campaigns** opens in the menu. You can choose **Decide later** and return from Settings. In **Sync options** you can switch from opening the comparison automatically to showing a notice.

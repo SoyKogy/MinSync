@@ -76,12 +76,12 @@ final class ResumeCampaign implements ApplicationListener {
             body.add("@mas-entry-local-risk").wrap().left().row();
             boolean active = Vars.state.isCampaign() && Vars.state.isGame();
             if (active && !Vars.disableSave && !Vars.state.gameOver && Vars.control.saves.getCurrent() != null) {
-                body.button("mas-status-ready-restart".equals(key) ? "@mas-resume-save-restart" : "@mas-resume-save-menu",
+                body.button("mas-status-ready-restart".equals(key) ? "@mas-resume-save-restart" : "@mas-resume-save-menu", mindustry.gen.Icon.save,
                         () -> saveAndReturn(key)).minHeight(48f).row();
             } else if (!active && "mas-status-ready-restart".equals(key)) {
-                body.button("@mas-resume-restart", () -> { dialog.hide(); Vars.ui.showInfo("@mas-resume-reopen"); }).minHeight(48f).row();
+                body.button("@mas-resume-restart", mindustry.gen.Icon.infoSmall, () -> { dialog.hide(); Vars.ui.showInfo("@mas-resume-reopen"); }).minHeight(48f).row();
             }
-            body.button("@mas-entry-continue", dialog::hide).minHeight(48f).row();
+            body.button("@mas-entry-continue", mindustry.gen.Icon.play, dialog::hide).minHeight(48f).row();
         }).grow();
         if (first) dialog.show();
     }

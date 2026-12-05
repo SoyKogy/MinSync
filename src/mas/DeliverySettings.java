@@ -18,7 +18,7 @@ final class DeliverySettings extends BaseDialog {
         cont.background(mindustry.ui.Styles.black);
         cont.pane(body).grow();
         body.defaults().width(Math.min(430f, Core.graphics.getWidth() / Scl.scl() * 0.82f)).pad(4f);
-        buttons.button("@close", this::hide).minWidth(130f).minHeight(48f);
+        buttons.button("@close", mindustry.gen.Icon.cancelSmall, this::hide).minWidth(130f).minHeight(48f);
         addCloseListener();
         hidden(() -> request++);
         form();
@@ -41,6 +41,8 @@ final class DeliverySettings extends BaseDialog {
         if (!saved.receiver.isEmpty()) {
             body.add(Core.bundle.format("mas-delivery-selected", caption(saved.folderLabel, saved.folder),
                     caption(saved.receiverLabel, shortId(saved.receiver)))).wrap().left().row();
+            body.check(Core.bundle.get("mas-notify-received"), Core.settings.getBool("mas-notify-received", false),
+                    enabled -> Core.settings.put("mas-notify-received", enabled)).wrapLabel(true).minHeight(44f).row();
             disconnectButton();
         }
         DeliveryConnection fields = draft == null ? saved : draft;
@@ -48,7 +50,7 @@ final class DeliverySettings extends BaseDialog {
         body.add("@mas-delivery-url").wrap().left().row();
         TextField address = new TextField(fields.endpoint);
         body.add(address).row();
-        body.button("@mas-guide-web", () -> {
+        body.button("@mas-guide-web", mindustry.gen.Icon.link, () -> {
             DeliveryConnection local = new DeliveryConnection();
             local.endpoint = address.getText();
             try {
@@ -61,7 +63,7 @@ final class DeliverySettings extends BaseDialog {
         key.setPasswordMode(true);
         key.setPasswordCharacter('*');
         if (Vars.android) {
-            body.button("@mas-delivery-enter-key", () -> AndroidTreeSyncStore.enterApiKey(
+            body.button("@mas-delivery-enter-key", mindustry.gen.Icon.editSmall, () -> AndroidTreeSyncStore.enterApiKey(
                     Core.bundle.get("mas-delivery-key"), key::setText)).minHeight(44f).row();
         } else body.add(key).row();
         TextField certificate = new TextField(fields.certificate);
@@ -69,7 +71,7 @@ final class DeliverySettings extends BaseDialog {
             section.add("@mas-delivery-cert").growX().wrap().left().row();
             section.add(certificate).growX();
         }, false, () -> address.getText().trim().startsWith("https://")).row();
-        body.button("@mas-delivery-connect", () -> {
+        body.button("@mas-delivery-connect", mindustry.gen.Icon.zoom, () -> {
             DeliveryConnection candidate = new DeliveryConnection();
             candidate.endpoint = address.getText().trim();
             candidate.key = key.getText().trim();
@@ -104,7 +106,7 @@ final class DeliverySettings extends BaseDialog {
         for (DeliveryConnection.Choice choice : choices) {
             String label = Core.bundle.format("mas-delivery-selected", caption(choice.folderLabel, choice.folder),
                     caption(choice.name, shortId(choice.device)));
-            body.button(label, () -> {
+            body.button(label, mindustry.gen.Icon.link, () -> {
                 candidate.folder = choice.folder;
                 candidate.folderLabel = choice.folderLabel;
                 candidate.receiver = choice.device;
@@ -117,11 +119,11 @@ final class DeliverySettings extends BaseDialog {
                 }
             }).minHeight(52f).row();
         }
-        body.button("@back", this::form).row();
+        body.button("@back", mindustry.gen.Icon.leftSmall, this::form).row();
     }
 
     private void disconnectButton() {
-        body.button("@mas-delivery-disconnect", () -> {
+        body.button("@mas-delivery-disconnect", mindustry.gen.Icon.cancelSmall, () -> {
             try {
                 DeliveryConnection.disconnect();
                 form();
